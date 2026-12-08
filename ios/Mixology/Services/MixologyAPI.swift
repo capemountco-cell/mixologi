@@ -27,6 +27,7 @@ struct MixologyAPI {
         var avg_score: Int
         var best_score: Int
         var xp: Int
+        var target_reps: Int?
         var rep_scores: [Int]
         var faults: [String: Int]
     }

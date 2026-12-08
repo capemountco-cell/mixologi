@@ -39,7 +39,7 @@ enum CloudSync {
             guard let id = UUID(uuidString: r.id) else { continue }
             let date = iso.date(from: r.started_at) ?? isoPlain.date(from: r.started_at) ?? Date()
             context.insert(WorkoutSession(id: id, exerciseID: r.exercise, startedAt: date, duration: Double(r.duration_s),
-                                          repScores: r.rep_scores, targetReps: r.reps, faultCounts: r.faults, synced: true))
+                                          repScores: r.rep_scores, targetReps: (r.target_reps ?? 0) > 0 ? r.target_reps! : r.reps, faultCounts: r.faults, synced: true))
             added += 1
         }
         try context.save()

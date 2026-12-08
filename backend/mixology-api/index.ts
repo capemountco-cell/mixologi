@@ -204,6 +204,7 @@ async function syncSessions(b: Record<string, unknown>) {
       avg_score: clampInt(s.avg_score, 0, 100),
       best_score: clampInt(s.best_score, 0, 100),
       xp: clampInt(s.xp, 0, 100000),
+      target_reps: clampInt(s.target, 0, 1000),
       rep_scores: (Array.isArray(s.rep_scores) ? s.rep_scores : []).slice(0, 500).map((n) => clampInt(n, 0, 100)),
       faults: s.faults && typeof s.faults === "object" ? s.faults : {},
     }));
@@ -221,7 +222,7 @@ async function listSessions(b: Record<string, unknown>) {
   const device = deviceOf(b);
   if (!device) return json({ error: "missing_device_id" }, 400);
   const rows = await rest(
-    `mixology_sessions?device_id=eq.${encodeURIComponent(device)}&select=id,exercise,started_at,duration_s,reps,avg_score,best_score,xp,rep_scores,faults&order=started_at.desc&limit=1000`,
+    `mixology_sessions?device_id=eq.${encodeURIComponent(device)}&select=id,exercise,started_at,duration_s,reps,avg_score,best_score,xp,target_reps,rep_scores,faults&order=started_at.desc&limit=1000`,
   );
   return json({ sessions: rows ?? [] });
 }
