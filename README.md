@@ -25,12 +25,13 @@ npm i
 npm run dev
 ```
 
-## Mixology iOS coach
+## Mixology iOS bar coach
 
 The native iPhone app lives in [`ios/`](ios/) (SwiftUI, iOS 17+, project generated with XcodeGen from `ios/project.yml`).
 GitHub Actions (`.github/workflows/ios.yml`) runs the unit tests and builds an unsigned `Mixology.ipa` artifact for sideloading.
 
-- Movement analysis runs on-device with Apple Vision body-pose detection (no video leaves the phone).
-- The coach "Hope" speaks with ElevenLabs (voice `WAhoMTNdLdMoq1j3wf3I`); adaptive lines are written by OpenAI.
+- Real-time feedback for bartenders: free-pour accuracy (ml vs target), shake and stir technique, and step-by-step drink builds.
+- Technique analysis runs on-device with Apple Vision body- and hand-pose detection (no video leaves the phone).
+- The coach "Hope" speaks with ElevenLabs (voice `WAhoMTNdLdMoq1j3wf3I`); adaptive lines and AI recipes are written by OpenAI.
 - Both keys stay server-side in the Supabase edge function [`backend/mixology-api`](backend/mixology-api/index.ts)
   (project `fillsign`), which also backs up session scores to `public.mixology_sessions`.

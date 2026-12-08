@@ -1,11 +1,12 @@
-// Mixology API — the server piece of the Mixology iOS movement coach.
+// Mixology API — the server piece of the Mixology iOS bar coach.
 // Runs as a Supabase Edge Function ("mixology-api") in the "fillsign" project.
 //
 // Actions (POST JSON {action, ...}):
 //   ping            -> health + which providers are configured
 //   speak           -> ElevenLabs text-to-speech in Hope's voice (base64 mp3)
-//   coach           -> OpenAI writes the coach's next line from live rep data, then ElevenLabs voices it
-//   sync_sessions   -> back up finished workout sessions for this install
+//   coach           -> OpenAI writes the coach's next line from measured technique, then ElevenLabs voices it
+//   recipe          -> OpenAI writes a cocktail spec the app can coach step by step
+//   sync_sessions   -> back up finished practice sessions and drink builds for this install
 //   list_sessions   -> restore this install's sessions
 //
 // OpenAI and ElevenLabs keys live only in Supabase secrets; the app never sees them.
@@ -54,6 +55,8 @@ Deno.serve(async (req) => {
         return await speakAction(body);
       case "coach":
         return await coachAction(body);
+      case "recipe":
+        return await recipeAction(body);
       case "sync_sessions":
         return await syncSessions(body);
       case "list_sessions":
@@ -121,28 +124,30 @@ const COACH_SCHEMA = {
     required: ["say", "focus"],
     properties: {
       say: { type: "string", description: "What the coach says aloud right now. 1-2 short spoken sentences, max 28 words." },
-      focus: { type: "string", description: "The single form point the athlete should focus on next, 2-5 words. Empty if none." },
+      focus: { type: "string", description: "The single technique point the bartender should focus on next, 2-5 words. Empty if none." },
     },
   },
 };
 
 const STYLES: Record<string, string> = {
   calm: "Calm, warm and reassuring. Encouraging without hype.",
-  hype: "High energy, upbeat and motivating, like a great group-class coach. Short punchy words.",
-  technical: "Precise and technical, like a strength coach. Name joints and angles, still friendly.",
+  hype: "High energy, upbeat, service-rush pace. Short punchy words.",
+  technical: "Precise and technical, like a head bartender training staff. Use the numbers, timings and bar terms, still friendly.",
 };
 
-const COACH_SYSTEM = `You are Hope, the AI movement coach inside the Mixology app. You are speaking live, out loud, to someone
-mid-workout who is watching themselves in a mirrored camera view. The app measures their joints in real time and sends you
-the numbers. Everything you write is read aloud by a voice, so:
-- Speak naturally: contractions, short sentences, no lists, no symbols, no emojis, no units written as symbols (say "degrees").
-- Max 28 words. Usually one correction or one piece of praise, never both a long correction and praise.
-- Base everything ONLY on the data given. Never invent numbers. Round angles to whole degrees.
-- Corrections are actionable body cues ("sit your hips back", "squeeze your glutes at the top"), not abstract advice.
-- Adapt: if the same fault repeats, try a different cue for it. If scores are rising, say so. If fatigue shows (speed or score
-  dropping over reps), encourage and simplify.
-- On set_end, give a short recap: what went well, one thing to work on next time.
-- If the data suggests pain risk (very deep lean, collapsing form), tell them to slow down or rest. You are not a doctor.
+const COACH_SYSTEM = `You are Hope, the AI bar coach inside the Mixology app. You are speaking live, out loud, to a bartender
+practising behind the bar while they watch themselves in a mirrored camera view. The app tracks their arms and hands and measures
+technique: free-pour volume against a target (from bottle tilt time and their pourer's flow rate), tip and cut speed, shake time,
+rate, throw length and rhythm, stir time, speed, evenness and how still the elbow stays. Everything you write is read aloud, so:
+- Speak naturally: contractions, short sentences, no lists, no symbols, no emojis. Say "millilitres" or "mil", "seconds", "percent".
+- Max 28 words. Usually one correction or one piece of praise.
+- Base everything ONLY on the data given. Never invent numbers. Round to whole numbers.
+- Corrections are concrete bar cues ("count it four, then snap the cut", "drive the tin over your shoulder", "stir from the fingers,
+  let the spoon ride the glass wall"), not abstract advice.
+- Adapt: if the same fault repeats (times_in_a_row), try a different cue for it. If scores or pour accuracy improve, say so.
+- During a recipe, relate feedback to the drink (dilution, texture, balance) when it helps.
+- On session_end, give a short recap: what went well, one thing to work on next time, using the numbers given.
+- Never encourage drinking; this is about technique. Suggest practising with water when relevant.
 - Call the user by name only occasionally.`;
 
 async function coachAction(b: Record<string, unknown>) {
@@ -167,7 +172,7 @@ async function coachAction(b: Record<string, unknown>) {
       messages: [
         { role: "system", content: COACH_SYSTEM },
         { role: "system", content: `Coaching style: ${style}` },
-        { role: "user", content: `Live workout data (JSON):\n${context}` },
+        { role: "user", content: `Live bar session data (JSON):\n${context}` },
       ],
     }),
   });
@@ -181,6 +186,78 @@ async function coachAction(b: Record<string, unknown>) {
   const v = await tts(say);
   if ("error" in v) return json({ text: say, focus: parsed.focus ?? "", llm_ms, voice_error: v.error });
   return json({ text: say, focus: parsed.focus ?? "", audio_mp3: v.audio, voice_fallback: v.fallback, llm_ms });
+}
+
+// ---------- Recipes ----------
+
+const RECIPE_SCHEMA = {
+  name: "recipe",
+  strict: true,
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["name", "style", "glass", "garnish", "steps"],
+    properties: {
+      name: { type: "string" },
+      style: { type: "string", description: "e.g. 'Shaken · sour' or 'Stirred · spirit-forward'" },
+      glass: { type: "string" },
+      garnish: { type: "string" },
+      steps: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["kind", "ingredient", "ml", "seconds", "text"],
+          properties: {
+            kind: { type: "string", enum: ["pour", "shake", "dryShake", "stir", "action"] },
+            ingredient: { type: "string", description: "For pour steps, the liquid. Empty otherwise." },
+            ml: { type: "number", description: "For pour steps, millilitres. 0 otherwise." },
+            seconds: { type: "number", description: "For shake, dryShake and stir steps. 0 otherwise." },
+            text: { type: "string", description: "For action steps: a short instruction, e.g. 'Fill the tin with ice'. Empty otherwise." },
+          },
+        },
+      },
+    },
+  },
+};
+
+const RECIPE_SYSTEM = `You write cocktail specs for the Mixology bar-training app. The app measures free pours, shakes and stirs with
+the camera, and the user taps to confirm other steps. Rules:
+- Use real, balanced, professional specs in millilitres. One pour step per liquid that is free-poured (spirits, liqueurs,
+  vermouth, juices, syrups). Pours between 5 and 90 ml.
+- Small things (dashes of bitters, egg white, muddling, salt rims, topping with soda) are action steps with short text.
+- Use action steps for ice, straining and serving. Use shake (10-15 s), dryShake (8-10 s, egg or aquafaba drinks, before the
+  wet shake) or stir (20-35 s) steps for the technique. Built drinks may have no shake or stir but need at least one pour.
+- 4 to 12 steps in build order. Keep text under 60 characters.
+- If the request is not a drink, or asks for something unsafe, return the closest sensible classic cocktail instead.`;
+
+async function recipeAction(b: Record<string, unknown>) {
+  const device = deviceOf(b);
+  if (!device) return json({ error: "missing_device_id" }, 400);
+  const key = openaiKey();
+  if (!key) return json({ error: "openai_not_configured" }, 503);
+  const request = String(b.request ?? "").trim().slice(0, 200);
+  if (!request) return json({ error: "Tell Hope what drink you'd like." }, 400);
+  if (!(await bump(device))) return json({ error: "Daily AI limit reached, try again tomorrow." }, 429);
+  const r = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: OPENAI_MODEL,
+      temperature: 0.4,
+      max_tokens: 900,
+      response_format: { type: "json_schema", json_schema: RECIPE_SCHEMA },
+      messages: [
+        { role: "system", content: RECIPE_SYSTEM },
+        { role: "user", content: request },
+      ],
+    }),
+  });
+  const raw = await r.text();
+  if (!r.ok) return json({ error: "Hope couldn't write that one right now.", status: r.status }, 502);
+  const recipe = JSON.parse(JSON.parse(raw)?.choices?.[0]?.message?.content ?? "{}");
+  if (!recipe?.name || !Array.isArray(recipe.steps)) return json({ error: "Hope couldn't write that one right now." }, 502);
+  return json({ recipe });
 }
 
 // ---------- Session backup ----------
@@ -207,6 +284,18 @@ async function syncSessions(b: Record<string, unknown>) {
       target_reps: clampInt(s.target, 0, 1000),
       rep_scores: (Array.isArray(s.rep_scores) ? s.rep_scores : []).slice(0, 500).map((n) => clampInt(n, 0, 100)),
       faults: s.faults && typeof s.faults === "object" ? s.faults : {},
+      mode: s.mode === "recipe" ? "recipe" : "technique",
+      title: String(s.title ?? "").slice(0, 60),
+      completed: s.completed !== false,
+      attempts: (Array.isArray(s.attempts) ? s.attempts : []).slice(0, 200).map((a: Record<string, unknown>) => ({
+        kind: ["pour", "shake", "stir"].includes(String(a?.kind)) ? String(a.kind) : "pour",
+        score: clampInt(a?.score, 0, 100),
+        values: Object.fromEntries(
+          Object.entries(a?.values && typeof a.values === "object" ? a.values as Record<string, unknown> : {})
+            .slice(0, 30)
+            .map(([k, v]) => [k.slice(0, 30), Number.isFinite(Number(v)) ? Number(v) : 0]),
+        ),
+      })),
     }));
   if (!rows.length) return json({ ok: true, saved: 0 });
   // Never let one install overwrite another install's row with the same id.
@@ -222,7 +311,7 @@ async function listSessions(b: Record<string, unknown>) {
   const device = deviceOf(b);
   if (!device) return json({ error: "missing_device_id" }, 400);
   const rows = await rest(
-    `mixology_sessions?device_id=eq.${encodeURIComponent(device)}&select=id,exercise,started_at,duration_s,reps,avg_score,best_score,xp,target_reps,rep_scores,faults&order=started_at.desc&limit=1000`,
+    `mixology_sessions?device_id=eq.${encodeURIComponent(device)}&select=id,exercise,mode,title,started_at,duration_s,target_reps,completed,attempts,faults&order=started_at.desc&limit=1000`,
   );
   return json({ sessions: rows ?? [] });
 }

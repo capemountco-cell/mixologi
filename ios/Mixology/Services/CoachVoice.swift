@@ -40,25 +40,8 @@ final class CoachVoice: NSObject {
         try? s.setActive(true)
     }
 
-    /// Split into sentences so each common phrase ("Four.", a cue) is cached once and reused.
-    nonisolated static func segments(_ text: String) -> [String] {
-        var out: [String] = []
-        var cur = ""
-        for ch in text {
-            cur.append(ch)
-            if ".!?".contains(ch) {
-                let t = cur.trimmingCharacters(in: .whitespaces)
-                if !t.isEmpty { out.append(t) }
-                cur = ""
-            }
-        }
-        let t = cur.trimmingCharacters(in: .whitespaces)
-        if !t.isEmpty { out.append(t) }
-        return out
-    }
-
     func say(_ text: String, priority: Int = 1) {
-        enqueue(clips: Self.segments(text).map { .phrase($0) }, priority: priority, text: text)
+        enqueue(clips: SpeechText.segments(text).map { .phrase($0) }, priority: priority, text: text)
     }
 
     func play(audio: Data, text: String, priority: Int = 2) {
@@ -76,7 +59,7 @@ final class CoachVoice: NSObject {
 
     /// Warm the cache with phrases a set will need, so the first reps already sound instant.
     func prefetch(_ phrases: [String]) {
-        let todo = phrases.flatMap(Self.segments).filter { cached($0) == nil }
+        let todo = phrases.flatMap(SpeechText.segments).filter { cached($0) == nil }
         Task {
             for chunk in stride(from: 0, to: todo.count, by: 3) {
                 await withTaskGroup(of: Void.self) { g in

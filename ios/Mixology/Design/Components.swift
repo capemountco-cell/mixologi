@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Section header with the short cyan underline from the reference ("Live", "Rep 3 checks").
+/// Section header with the short cyan underline from the reference ("Live", "Attempt 3 checks").
 struct SectionHeader: View {
     var title: String
     var trailing: String = ""
@@ -34,7 +34,7 @@ struct NumberBadge: View {
     }
 }
 
-/// Phase chips: dip | press | lockout | lower.
+/// Phase chips: ready | tip | pour | cut.
 struct PhaseTabs: View {
     var phases: [String]
     var active: Int
@@ -53,24 +53,32 @@ struct PhaseTabs: View {
     }
 }
 
-/// Small score card per rep, with the coloured check strip underneath.
+/// Small score card per attempt or recipe step, with the coloured check strip underneath.
 struct RepCard: View {
-    var index: Int
+    var label: String
     var score: Int?
     var checks: [CheckResult] = []
     var tints: [String: Tint] = [:]
     var selected = false
+    var done = false
+    var measured = true
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text("rep \(index)").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textDim)
+                Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textDim).lineLimit(2)
+                    .minimumScaleFactor(0.8)
                 Spacer(minLength: 2)
-                Text(score.map(String.init) ?? "–").font(.display(34)).foregroundStyle(Theme.text)
-                    .contentTransition(.numericText())
+                if measured {
+                    Text(score.map(String.init) ?? "–").font(.display(34)).foregroundStyle(Theme.text)
+                        .contentTransition(.numericText())
+                } else {
+                    Image(systemName: done ? "checkmark.circle.fill" : "hand.tap").font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(done ? Theme.lime : Theme.textDim).frame(height: 40)
+                }
             }
             HStack(spacing: 2) {
                 if checks.isEmpty {
-                    ForEach(0..<8, id: \.self) { _ in Rectangle().fill(Theme.chip).frame(height: 4) }
+                    ForEach(0..<6, id: \.self) { _ in Rectangle().fill(done && measured ? Theme.textFaint : Theme.chip).frame(height: 4) }
                 } else {
                     ForEach(checks) { c in
                         Rectangle().fill(c.passed ? Theme.tint(tints[c.id] ?? .lime) : Theme.pink).frame(height: 4)
@@ -79,11 +87,11 @@ struct RepCard: View {
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
-        .frame(width: 112)
+        .frame(width: 118)
         .background(RoundedRectangle(cornerRadius: 2).fill(Theme.panelRaised.opacity(0.7)))
         .overlay(RoundedRectangle(cornerRadius: 2).stroke(selected ? Theme.cyan : Theme.stroke, lineWidth: selected ? 2 : 1))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Rep \(index), score \(score.map(String.init) ?? "pending")")
+        .accessibilityLabel(measured ? "\(label), score \(score.map(String.init) ?? (done ? "skipped" : "pending"))" : "\(label), \(done ? "done" : "to do")")
     }
 }
 

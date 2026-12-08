@@ -1,188 +1,134 @@
 import Foundation
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 
-/// Body joints the coach works with (a subset of Vision's 19-point body pose).
+/// Upper-body joints the bar coach works with (subset of Vision's body pose).
 enum Joint: String, CaseIterable, Codable, Hashable {
-    case nose, leftEye, rightEye, leftEar, rightEar, neck
-    case leftShoulder, rightShoulder, leftElbow, rightElbow, leftWrist, rightWrist
-    case leftHip, rightHip, leftKnee, rightKnee, leftAnkle, rightAnkle, root
+    case nose, neck, leftEar, rightEar
+    case leftShoulder, rightShoulder, leftElbow, rightElbow, leftWrist, rightWrist, leftHip, rightHip
 }
 
-enum BodySide: String, Codable { case left, right }
+/// Hand landmarks used for stirring and pour tilt (subset of Vision's hand pose).
+enum HandJoint: String, CaseIterable, Codable, Hashable {
+    case wrist, thumbTip, indexMCP, indexTip, middleMCP, middleTip, littleMCP
+}
 
-/// One detected pose. Points are normalized image coordinates of the (already mirrored, upright)
-/// camera frame: x 0...1 left→right, y 0...1 top→bottom.
+enum Handedness: String, Codable, CaseIterable, Identifiable {
+    case right, left
+    var id: String { rawValue }
+    var title: String { self == .right ? "Right-handed" : "Left-handed" }
+}
+
+/// Normalized image points of the upright, mirrored camera frame (x 0…1 left→right, y 0…1 top→bottom).
 struct Pose: Equatable {
     var points: [Joint: CGPoint]
     var confidence: [Joint: Float]
-    /// Frame width / height, so angles are measured in real proportions.
     var aspect: CGFloat
-    var timestamp: TimeInterval
 
-    init(points: [Joint: CGPoint], confidence: [Joint: Float] = [:], aspect: CGFloat = 9.0 / 16.0, timestamp: TimeInterval = 0) {
+    init(points: [Joint: CGPoint], confidence: [Joint: Float] = [:], aspect: CGFloat = 9.0 / 16.0) {
         self.points = points
         self.confidence = confidence.isEmpty ? points.mapValues { _ in 1 } : confidence
         self.aspect = aspect
-        self.timestamp = timestamp
     }
 
-    static let minConfidence: Float = 0.25
+    static let minConfidence: Float = 0.2
 
     func has(_ j: Joint) -> Bool { points[j] != nil && (confidence[j] ?? 0) >= Pose.minConfidence }
 
-    /// Point in uniform units (x scaled by aspect, y down) for geometry.
+    /// Point in uniform units (x scaled by aspect) for geometry.
     func p(_ j: Joint) -> CGPoint? {
         guard has(j), let pt = points[j] else { return nil }
         return CGPoint(x: pt.x * aspect, y: pt.y)
     }
 
-    /// The side facing the camera more clearly (side-view exercises).
-    var dominantSide: BodySide {
-        let l: [Joint] = [.leftShoulder, .leftElbow, .leftWrist, .leftHip, .leftKnee, .leftAnkle]
-        let r: [Joint] = [.rightShoulder, .rightElbow, .rightWrist, .rightHip, .rightKnee, .rightAnkle]
-        let ls = l.reduce(Float(0)) { $0 + (confidence[$1] ?? 0) }
-        let rs = r.reduce(Float(0)) { $0 + (confidence[$1] ?? 0) }
-        return ls >= rs ? .left : .right
-    }
+    /// Both shoulders and at least one wrist: enough to coach bar work.
+    var upperBodyVisible: Bool { has(.leftShoulder) && has(.rightShoulder) && (has(.leftWrist) || has(.rightWrist)) }
 
-    /// True when head-to-ankles is visible, which every exercise needs.
-    var fullBodyVisible: Bool {
-        let s = dominantSide
-        let need: [Joint] = s == .left
-            ? [.leftShoulder, .leftHip, .leftKnee, .leftAnkle]
-            : [.rightShoulder, .rightHip, .rightKnee, .rightAnkle]
-        return need.allSatisfy { has($0) } && (has(.nose) || has(.neck))
+    /// Joints of the arm shown on one side of the screen. Labels can flip in a mirrored frame,
+    /// so the working arm is picked by where it appears, not by Vision's left/right label.
+    func arm(onScreenRight: Bool) -> (shoulder: Joint, elbow: Joint, wrist: Joint) {
+        let leftLabelIsOnRight: Bool = {
+            if let l = points[.leftShoulder], let r = points[.rightShoulder] { return l.x > r.x }
+            if let l = points[.leftWrist], let r = points[.rightWrist] { return l.x > r.x }
+            return false
+        }()
+        let useLeftLabel = leftLabelIsOnRight == onScreenRight
+        return useLeftLabel ? (.leftShoulder, .leftElbow, .leftWrist) : (.rightShoulder, .rightElbow, .rightWrist)
     }
 }
 
-extension Joint {
-    static func shoulder(_ s: BodySide) -> Joint { s == .left ? .leftShoulder : .rightShoulder }
-    static func elbow(_ s: BodySide) -> Joint { s == .left ? .leftElbow : .rightElbow }
-    static func wrist(_ s: BodySide) -> Joint { s == .left ? .leftWrist : .rightWrist }
-    static func hip(_ s: BodySide) -> Joint { s == .left ? .leftHip : .rightHip }
-    static func knee(_ s: BodySide) -> Joint { s == .left ? .leftKnee : .rightKnee }
-    static func ankle(_ s: BodySide) -> Joint { s == .left ? .leftAnkle : .rightAnkle }
-    static func ear(_ s: BodySide) -> Joint { s == .left ? .leftEar : .rightEar }
+struct HandPose: Equatable {
+    var points: [HandJoint: CGPoint]
+    var aspect: CGFloat
+
+    func p(_ j: HandJoint) -> CGPoint? { points[j].map { CGPoint(x: $0.x * aspect, y: $0.y) } }
+}
+
+/// One analysed camera frame.
+struct Frame {
+    var t: TimeInterval
+    var body: Pose?
+    var hand: HandPose?
+    /// Centimetres per uniform unit, from shoulder width.
+    var cmPerUnit: Double
+    /// Whether the user's working hand appears on the right of the screen.
+    var workingOnScreenRight = true
+
+    var workingArm: (shoulder: Joint, elbow: Joint, wrist: Joint)? {
+        body.map { $0.arm(onScreenRight: workingOnScreenRight) }
+    }
 }
 
 enum Geometry {
-    /// Interior angle at b (degrees, 0...180).
+    /// Interior angle at b (degrees, 0…180).
     static func angle(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint) -> Double {
-        let v1 = CGVector(dx: a.x - b.x, dy: a.y - b.y)
-        let v2 = CGVector(dx: c.x - b.x, dy: c.y - b.y)
-        let m1 = hypot(v1.dx, v1.dy), m2 = hypot(v2.dx, v2.dy)
-        guard m1 > 1e-6, m2 > 1e-6 else { return 0 }
-        let cosv = max(-1, min(1, (v1.dx * v2.dx + v1.dy * v2.dy) / (m1 * m2)))
-        return Double(acos(cosv)) * 180 / .pi
+        let x1 = Double(a.x - b.x), y1 = Double(a.y - b.y)
+        let x2 = Double(c.x - b.x), y2 = Double(c.y - b.y)
+        let m1 = (x1 * x1 + y1 * y1).squareRoot(), m2 = (x2 * x2 + y2 * y2).squareRoot()
+        guard m1 > 1e-9, m2 > 1e-9 else { return 0 }
+        let cosv = max(-1.0, min(1.0, (x1 * x2 + y1 * y2) / (m1 * m2)))
+        return acos(cosv) * 180 / .pi
     }
 
-    /// Angle of the segment from→to measured against straight up (degrees, 0...180).
-    static func fromVerticalUp(_ from: CGPoint, _ to: CGPoint) -> Double {
-        angle(CGPoint(x: from.x, y: from.y - 1), from, to)
+    /// Direction of from→to in degrees (0 = right, 90 = down, y grows downward).
+    static func heading(_ from: CGPoint, _ to: CGPoint) -> Double {
+        atan2(Double(to.y - from.y), Double(to.x - from.x)) * 180 / .pi
     }
 
-    /// Angle of the segment from→to measured against straight down (degrees, 0...180).
-    static func fromVerticalDown(_ from: CGPoint, _ to: CGPoint) -> Double {
-        angle(CGPoint(x: from.x, y: from.y + 1), from, to)
+    /// Smallest absolute difference between two headings (0…180).
+    static func headingDelta(_ a: Double, _ b: Double) -> Double {
+        var d = (a - b).truncatingRemainder(dividingBy: 360)
+        if d > 180 { d -= 360 }
+        if d < -180 { d += 360 }
+        return abs(d)
     }
 
-    static func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
-
+    static func distance(_ a: CGPoint, _ b: CGPoint) -> Double {
+        let dx = Double(a.x - b.x), dy = Double(a.y - b.y)
+        return (dx * dx + dy * dy).squareRoot()
+    }
     static func mid(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
 }
 
-/// Everything the coach measures on one frame.
-enum Metric: String, CaseIterable, Codable, Hashable {
-    case knee, frontKnee, backKnee, hip, elbow, torsoLean, forearmFromVertical, armFromVertical, upperArmFromVertical
-    case bodyLine, barOverMidfoot, barVsShoulder, hipHeight
-    // Rep-level timing, filled in when a rep completes.
-    case repTime, lowerTime, riseTime
-}
+enum Scale {
+    /// Shoulder width (biacromial) is about 23% of body height.
+    static let shoulderShareOfHeight = 0.23
 
-struct FrameMetrics {
-    var values: [Metric: Double] = [:]
-    /// cm per uniform unit, from the user's height.
-    var cmPerUnit: Double = 0
-    /// Height (cm, up is positive, relative to ankle) of the joint whose speed is tracked.
-    var trackedHeightCm: Double?
-    subscript(_ m: Metric) -> Double? {
-        get { values[m] }
-        set { values[m] = newValue }
+    static func cmPerUnit(_ pose: Pose?, heightCm: Double) -> Double? {
+        guard let pose, let l = pose.p(.leftShoulder), let r = pose.p(.rightShoulder) else { return nil }
+        let w = Geometry.distance(l, r)
+        guard w > 0.02 else { return nil }
+        return heightCm * shoulderShareOfHeight / w
     }
 }
 
-enum MetricsCalculator {
-    /// Standing shoulder-to-ankle segment length is about 78% of body height.
-    static let segmentShareOfHeight = 0.78
-
-    static func compute(_ pose: Pose, heightCm: Double, speedJoint: Joint.Kind) -> FrameMetrics {
-        var m = FrameMetrics()
-        let s = pose.dominantSide
-        let sh = pose.p(.shoulder(s)), el = pose.p(.elbow(s)), wr = pose.p(.wrist(s))
-        let hp = pose.p(.hip(s)), kn = pose.p(.knee(s)), an = pose.p(.ankle(s))
-        let other: BodySide = s == .left ? .right : .left
-
-        if let sh, let hp, let kn, let an {
-            let seg = Geometry.distance(sh, hp) + Geometry.distance(hp, kn) + Geometry.distance(kn, an)
-            if seg > 0.05 { m.cmPerUnit = heightCm * segmentShareOfHeight / Double(seg) }
-        }
-        if let hp, let kn, let an { m[.knee] = Geometry.angle(hp, kn, an) }
-        // Both knees (lunges): the more bent knee is the front one.
-        let k1 = m[.knee]
-        var k2: Double?
-        if let h2 = pose.p(.hip(other)), let k = pose.p(.knee(other)), let a = pose.p(.ankle(other)) {
-            k2 = Geometry.angle(h2, k, a)
-        }
-        if let k1, let k2 { m[.frontKnee] = min(k1, k2); m[.backKnee] = max(k1, k2) }
-        else if let k1 { m[.frontKnee] = k1 }
-        if let sh, let hp, let kn { m[.hip] = Geometry.angle(sh, hp, kn) }
-        if let sh, let el, let wr { m[.elbow] = Geometry.angle(sh, el, wr) }
-        if let sh, let hp { m[.torsoLean] = Geometry.fromVerticalUp(hp, sh) }
-        if let el, let wr {
-            // Forearm vs vertical regardless of whether the hand is above or below the elbow.
-            let up = Geometry.fromVerticalUp(el, wr)
-            m[.forearmFromVertical] = min(up, 180 - up)
-        }
-        if let sh, let wr { m[.armFromVertical] = Geometry.fromVerticalUp(sh, wr) }
-        if let sh, let el { m[.upperArmFromVertical] = Geometry.fromVerticalDown(sh, el) }
-        if let sh, let hp, let an { m[.bodyLine] = Geometry.angle(sh, hp, an) }
-
-        if m.cmPerUnit > 0 {
-            let cm = m.cmPerUnit
-            if let wr, let an {
-                // Positive = hands forward of midfoot (toward where the nose points).
-                let facing: CGFloat = {
-                    if let n = pose.p(.nose), let sh { return n.x >= sh.x ? 1 : -1 }
-                    return 1
-                }()
-                m[.barOverMidfoot] = Double((wr.x - an.x) * facing) * cm
-            }
-            if let wr, let sh { m[.barVsShoulder] = Double(sh.y - wr.y) * cm }
-            if let hp, let an { m[.hipHeight] = Double(an.y - hp.y) * cm }
-            let tracked: CGPoint? = {
-                switch speedJoint {
-                case .wrist: return wr
-                case .hip: return hp
-                case .shoulder: return sh
-                }
-            }()
-            if let tracked, let an { m.trackedHeightCm = Double(an.y - tracked.y) * cm }
-        }
-        return m
-    }
-}
-
-extension Joint {
-    /// Which body point's vertical speed an exercise reports.
-    enum Kind: String, Codable { case wrist, hip, shoulder }
-}
-
-/// Exponential smoothing per joint to steady the skeleton without adding visible lag.
+/// Exponential smoothing per joint: steadier overlay without visible lag.
 struct PoseSmoother {
     var alpha: CGFloat
     private var last: [Joint: CGPoint] = [:]
 
-    init(alpha: CGFloat = 0.55) { self.alpha = alpha }
+    init(alpha: CGFloat = 0.6) { self.alpha = alpha }
 
     mutating func smooth(_ pose: Pose) -> Pose {
         var out = pose
@@ -199,4 +145,39 @@ struct PoseSmoother {
     }
 
     mutating func reset() { last.removeAll() }
+}
+
+/// Simple statistics helpers.
+enum Stat {
+    static func mean(_ v: [Double]) -> Double { v.isEmpty ? 0 : v.reduce(0, +) / Double(v.count) }
+    static func std(_ v: [Double]) -> Double {
+        guard v.count > 1 else { return 0 }
+        let m = mean(v)
+        return (v.reduce(0) { $0 + ($1 - m) * ($1 - m) } / Double(v.count - 1)).squareRoot()
+    }
+    /// Coefficient of variation in percent.
+    static func cv(_ v: [Double]) -> Double {
+        let m = mean(v)
+        return abs(m) < 1e-9 ? 0 : std(v) / abs(m) * 100
+    }
+    static func median(_ v: [Double]) -> Double {
+        guard !v.isEmpty else { return 0 }
+        let s = v.sorted()
+        return s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
+    }
+}
+
+enum HandPicker {
+    /// Picks the working hand: the one closest to the body's working wrist, otherwise the one on the working side of the screen.
+    static func pick(_ hands: [HandPose], body: Pose?, workingOnScreenRight: Bool) -> HandPose? {
+        guard !hands.isEmpty else { return nil }
+        if hands.count == 1 { return hands[0] }
+        if let body, let w = body.points[body.arm(onScreenRight: workingOnScreenRight).wrist], body.has(body.arm(onScreenRight: workingOnScreenRight).wrist) {
+            return hands.min { a, b in
+                Geometry.distance(a.points[.wrist] ?? .zero, w) < Geometry.distance(b.points[.wrist] ?? .zero, w)
+            }
+        }
+        let sorted = hands.sorted { ($0.points[.wrist]?.x ?? 0) < ($1.points[.wrist]?.x ?? 0) }
+        return workingOnScreenRight ? sorted.last : sorted.first
+    }
 }

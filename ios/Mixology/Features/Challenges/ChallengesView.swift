@@ -2,8 +2,8 @@ import SwiftUI
 import SwiftData
 
 struct ChallengesView: View {
-    @Query private var sessions: [WorkoutSession]
-    static let weeklyGoal = 150
+    @Query private var sessions: [BarSession]
+    static let weeklyGoal = 60
 
     private var stats: Stats { Stats(sessions: sessions.map(\.snapshot)) }
 
@@ -28,7 +28,7 @@ struct ChallengesView: View {
     }
 
     private var weekly: some View {
-        let reps = stats.weekReps
+        let reps = stats.weekAttempts
         let p = Double(reps) / Double(Self.weeklyGoal)
         return Card {
             HStack(spacing: 16) {
@@ -42,7 +42,7 @@ struct ChallengesView: View {
                 .frame(width: 92, height: 92)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("WEEKLY MILESTONE").font(.display(22)).foregroundStyle(.white)
-                    Text(p >= 1 ? "Milestone hit. Keep the streak alive!" : "\(Self.weeklyGoal - reps) reps to this week's milestone.")
+                    Text(p >= 1 ? "Milestone hit. Keep the streak alive!" : "\(Self.weeklyGoal - reps) measured attempts to this week's milestone.")
                         .font(.system(size: 14)).foregroundStyle(Theme.textDim)
                     HStack(spacing: 4) {
                         Image(systemName: "flame.fill").foregroundStyle(Theme.amber)

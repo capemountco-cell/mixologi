@@ -1,30 +1,56 @@
 import Foundation
 
+/// One measured attempt as stored with a session.
+struct AttemptRecord: Codable, Hashable {
+    var kind: TechniqueKind
+    var score: Int
+    var values: [String: Double]
+
+    init(kind: TechniqueKind, score: Int, values: [String: Double]) {
+        self.kind = kind
+        self.score = score
+        self.values = values
+    }
+
+    init(_ a: AttemptResult) {
+        kind = a.kind
+        score = a.score
+        values = Dictionary(uniqueKeysWithValues: a.values.map { ($0.key.rawValue, ($0.value * 100).rounded() / 100) })
+    }
+
+    func value(_ m: Metric) -> Double? { values[m.rawValue] }
+}
+
+enum SessionMode: String, Codable { case technique, recipe }
+
 /// Value snapshot of a saved session, used by all progress maths.
 struct SessionSnapshot: Hashable, Codable {
     var id: UUID
-    var exerciseID: String
+    var mode: SessionMode
+    var refID: String
+    var title: String
     var startedAt: Date
     var duration: Double
-    var repScores: [Int]
-    var targetReps: Int
+    var attempts: [AttemptRecord]
+    var targetAttempts: Int
+    var completed: Bool
     var faultCounts: [String: Int]
 
-    var reps: Int { repScores.count }
-    var avgScore: Int { repScores.isEmpty ? 0 : repScores.reduce(0, +) / repScores.count }
-    var bestScore: Int { repScores.max() ?? 0 }
-    var perfectReps: Int { repScores.filter { $0 >= 95 }.count }
-    var completedTarget: Bool { targetReps > 0 && reps >= targetReps }
+    var scores: [Int] { attempts.map(\.score) }
+    var avgScore: Int { scores.isEmpty ? 0 : scores.reduce(0, +) / scores.count }
+    var bestScore: Int { scores.max() ?? 0 }
+    var perfectCount: Int { scores.filter { $0 >= 95 }.count }
+    var pourErrors: [Double] { attempts.filter { $0.kind == .pour }.compactMap { $0.value(.pourError) } }
 }
 
 enum XP {
-    /// XP for one session: a point per 10 score per rep, +10 per perfect rep, +20 for finishing the set.
+    /// A point per 10 score per attempt, +10 per near-perfect attempt, +20 for finishing a session, +30 more for a finished drink.
     static func forSession(_ s: SessionSnapshot) -> Int {
-        let base = s.repScores.reduce(0) { $0 + Int((Double($1) / 10).rounded()) }
-        return base + s.perfectReps * 10 + (s.completedTarget ? 20 : 0)
+        let base = s.scores.reduce(0) { $0 + Int((Double($1) / 10).rounded()) }
+        let finish = s.completed ? (s.mode == .recipe ? 50 : 20) : 0
+        return base + s.perfectCount * 10 + finish
     }
 
-    /// Total XP needed to reach `level` (level 1 = 0).
     static func threshold(level: Int) -> Int { 100 * (level - 1) * level / 2 }
 
     static func level(for xp: Int) -> Int {
@@ -33,7 +59,6 @@ enum XP {
         return l
     }
 
-    /// 0...1 progress through the current level.
     static func levelProgress(for xp: Int) -> Double {
         let l = level(for: xp)
         let lo = threshold(level: l), hi = threshold(level: l + 1)
@@ -42,12 +67,12 @@ enum XP {
 
     static func title(for level: Int) -> String {
         switch level {
-        case ..<3: return "Rookie"
-        case 3..<5: return "Mover"
-        case 5..<8: return "Athlete"
-        case 8..<12: return "Pro"
-        case 12..<18: return "Elite"
-        default: return "Legend"
+        case ..<3: return "Barback"
+        case 3..<5: return "Bartender"
+        case 5..<8: return "Head Bartender"
+        case 8..<12: return "Bar Manager"
+        case 12..<18: return "Mixologist"
+        default: return "Master Mixologist"
         }
     }
 }
@@ -64,7 +89,15 @@ struct Achievement: Identifiable, Hashable {
 }
 
 struct Challenge: Identifiable, Hashable {
-    enum Kind: Hashable { case reps(exercise: String?, minScore: Int), perfectReps, sessions, setAvg(Int), exercises }
+    enum Kind: Hashable {
+        case accuratePours(withinPct: Double)
+        case techniqueScore(TechniqueKind, min: Int)
+        case recipes
+        case recipeScore(Int)
+        case attempts
+        case perfect
+        case techniques
+    }
     var id: String
     var title: String
     var kind: Kind
@@ -72,17 +105,20 @@ struct Challenge: Identifiable, Hashable {
     var xp: Int
 }
 
-/// Aggregated progress, computed from sessions on demand (nothing extra to store or drift).
+/// Progress, computed from sessions on demand (nothing extra to store or drift).
 struct Stats {
     var sessions: [SessionSnapshot]
     var calendar: Calendar = .current
     var now: Date = Date()
 
-    var totalReps: Int { sessions.reduce(0) { $0 + $1.reps } }
-    var perfectReps: Int { sessions.reduce(0) { $0 + $1.perfectReps } }
-    var bestSessionAvg: Int { sessions.filter { $0.reps >= 3 }.map(\.avgScore).max() ?? 0 }
-    var exercisesTried: Set<String> { Set(sessions.filter { $0.reps > 0 }.map(\.exerciseID)) }
-    var completedSets: Int { sessions.filter(\.completedTarget).count }
+    var allAttempts: [AttemptRecord] { sessions.flatMap(\.attempts) }
+    var totalAttempts: Int { sessions.reduce(0) { $0 + $1.attempts.count } }
+    var perfectCount: Int { sessions.reduce(0) { $0 + $1.perfectCount } }
+    var pourErrors: [Double] { sessions.flatMap(\.pourErrors) }
+    var bestPourError: Double? { pourErrors.map(abs).min() }
+    var drinksMade: Int { sessions.filter { $0.mode == .recipe && $0.completed }.count }
+    var distinctDrinks: Set<String> { Set(sessions.filter { $0.mode == .recipe && $0.completed }.map(\.refID)) }
+    var techniquesTried: Set<TechniqueKind> { Set(allAttempts.map(\.kind)) }
 
     var sessionXP: Int { sessions.reduce(0) { $0 + XP.forSession($1) } }
     var challengeXP: Int {
@@ -96,13 +132,13 @@ struct Stats {
     var totalXP: Int { sessionXP + challengeXP }
     var level: Int { XP.level(for: totalXP) }
 
-    func sessionsOn(_ day: Date) -> [SessionSnapshot] {
-        sessions.filter { calendar.isDate($0.startedAt, inSameDayAs: day) }
-    }
+    func sessionsOn(_ day: Date) -> [SessionSnapshot] { sessions.filter { calendar.isDate($0.startedAt, inSameDayAs: day) } }
 
-    /// Consecutive days with a session, ending today (or yesterday if nothing yet today).
+    private var activeDays: Set<Date> { Set(sessions.filter { !$0.attempts.isEmpty }.map { calendar.startOfDay(for: $0.startedAt) }) }
+
+    /// Consecutive days with practice, ending today (or yesterday if nothing yet today).
     var streak: Int {
-        let days = Set(sessions.filter { $0.reps > 0 }.map { calendar.startOfDay(for: $0.startedAt) })
+        let days = activeDays
         var day = calendar.startOfDay(for: now)
         if !days.contains(day) {
             guard let y = calendar.date(byAdding: .day, value: -1, to: day), days.contains(y) else { return 0 }
@@ -118,10 +154,9 @@ struct Stats {
     }
 
     var bestStreak: Int {
-        let days = Set(sessions.filter { $0.reps > 0 }.map { calendar.startOfDay(for: $0.startedAt) }).sorted()
         var best = 0, run = 0
         var prev: Date?
-        for d in days {
+        for d in activeDays.sorted() {
             if let p = prev, calendar.date(byAdding: .day, value: 1, to: p) == d { run += 1 } else { run = 1 }
             best = max(best, run)
             prev = d
@@ -129,13 +164,26 @@ struct Stats {
         return best
     }
 
-    var weekReps: Int {
+    var weekAttempts: Int {
         guard let start = calendar.dateInterval(of: .weekOfYear, for: now)?.start else { return 0 }
-        return sessions.filter { $0.startedAt >= start }.reduce(0) { $0 + $1.reps }
+        return sessions.filter { $0.startedAt >= start }.reduce(0) { $0 + $1.attempts.count }
     }
 
-    func personalBest(exercise: String) -> Int {
-        sessions.filter { $0.exerciseID == exercise }.map(\.bestScore).max() ?? 0
+    /// Longest run of pours within ±pct inside a single session.
+    func bestPourRun(withinPct pct: Double) -> Int {
+        sessions.map { s in
+            var best = 0, run = 0
+            for e in s.pourErrors { if abs(e) <= pct { run += 1; best = max(best, run) } else { run = 0 } }
+            return best
+        }.max() ?? 0
+    }
+
+    func personalBest(_ ref: String) -> Int { sessions.filter { $0.refID == ref }.map(\.bestScore).max() ?? 0 }
+
+    /// Average accuracy of the last 20 pours (absolute % error).
+    var recentPourAccuracy: Double? {
+        let last = Array(pourErrors.suffix(20))
+        return last.isEmpty ? nil : Stat.mean(last.map(abs))
     }
 
     var unlocked: [Achievement] { Achievements.all.filter { $0.test(self) } }
@@ -143,39 +191,41 @@ struct Stats {
 
 enum Achievements {
     static let all: [Achievement] = [
-        .init(id: "first", title: "First Rep", detail: "Complete your first rep", symbol: "figure.walk") { $0.totalReps >= 1 },
-        .init(id: "perfect", title: "Flawless", detail: "Score a perfect 100 rep", symbol: "star.fill") { s in
-            s.sessions.contains { $0.repScores.contains(100) }
+        .init(id: "firstPour", title: "First Pour", detail: "Measure your first free pour", symbol: "drop.fill") { !$0.pourErrors.isEmpty },
+        .init(id: "bullseye", title: "Bullseye", detail: "A pour within 2% of target", symbol: "scope") { ($0.bestPourError ?? 100) <= 2 },
+        .init(id: "sharpshooter", title: "Sharpshooter", detail: "3 pours in a row within ±5%", symbol: "target") { $0.bestPourRun(withinPct: 5) >= 3 },
+        .init(id: "ironWrist", title: "Iron Wrist", detail: "Shake 10 s+ at 3.5 Hz or faster", symbol: "bolt.fill") { s in
+            s.allAttempts.contains { $0.kind == .shake && ($0.value(.shakeRate) ?? 0) >= 3.5 && ($0.value(.shakeTime) ?? 0) >= 10 }
         },
-        .init(id: "set", title: "Set Finisher", detail: "Finish a full set", symbol: "checkmark.seal.fill") { $0.completedSets >= 1 },
-        .init(id: "reps100", title: "Century", detail: "100 total reps", symbol: "100.circle.fill") { $0.totalReps >= 100 },
-        .init(id: "reps500", title: "Workhorse", detail: "500 total reps", symbol: "flame.fill") { $0.totalReps >= 500 },
-        .init(id: "streak3", title: "On a Roll", detail: "3-day streak", symbol: "bolt.fill") { $0.bestStreak >= 3 },
-        .init(id: "streak7", title: "Unstoppable", detail: "7-day streak", symbol: "bolt.heart.fill") { $0.bestStreak >= 7 },
-        .init(id: "formMaster", title: "Form Master", detail: "Average 90+ across a set", symbol: "rosette") { $0.bestSessionAvg >= 90 },
-        .init(id: "allRounder", title: "All-Rounder", detail: "Try every exercise", symbol: "square.grid.3x3.fill") {
-            $0.exercisesTried.isSuperset(of: Set(ExerciseCatalog.all.map(\.id)))
+        .init(id: "silkStir", title: "Silk Stir", detail: "Score 90+ on a stir", symbol: "arrow.triangle.2.circlepath") { s in
+            s.allAttempts.contains { $0.kind == .stir && $0.score >= 90 }
         },
-        .init(id: "perfect25", title: "Precision", detail: "25 perfect reps", symbol: "scope") { $0.perfectReps >= 25 },
-        .init(id: "level5", title: "Athlete", detail: "Reach level 5", symbol: "trophy.fill") { $0.level >= 5 },
+        .init(id: "firstDrink", title: "First Round", detail: "Build a full recipe", symbol: "wineglass.fill") { $0.drinksMade >= 1 },
+        .init(id: "menu5", title: "Back Bar", detail: "Build 5 different drinks", symbol: "list.bullet.rectangle.fill") { $0.distinctDrinks.count >= 5 },
+        .init(id: "perfect", title: "Flawless", detail: "Score a perfect 100", symbol: "star.fill") { $0.allAttempts.contains { $0.score == 100 } },
+        .init(id: "allRound", title: "All-Rounder", detail: "Practise pour, shake and stir", symbol: "square.grid.3x3.fill") { $0.techniquesTried.count == 3 },
+        .init(id: "streak3", title: "Regular", detail: "3-day streak", symbol: "flame.fill") { $0.bestStreak >= 3 },
+        .init(id: "streak7", title: "Industry Night", detail: "7-day streak", symbol: "moon.stars.fill") { $0.bestStreak >= 7 },
+        .init(id: "century", title: "Century", detail: "100 measured attempts", symbol: "100.circle.fill") { $0.totalAttempts >= 100 },
+        .init(id: "level5", title: "Head Bartender", detail: "Reach level 5", symbol: "crown.fill") { $0.level >= 5 },
     ]
 }
 
 enum DailyChallenges {
     static let pool: [Challenge] = [
-        .init(id: "squat15", title: "15 squats scoring 80+", kind: .reps(exercise: "squat", minScore: 80), goal: 15, xp: 40),
-        .init(id: "perfect3", title: "Land 3 perfect reps", kind: .perfectReps, goal: 3, xp: 40),
-        .init(id: "sessions2", title: "Complete 2 sessions", kind: .sessions, goal: 2, xp: 30),
-        .init(id: "reps30", title: "30 reps of anything", kind: .reps(exercise: nil, minScore: 0), goal: 30, xp: 30),
-        .init(id: "avg85", title: "Finish a set averaging 85+", kind: .setAvg(85), goal: 1, xp: 50),
-        .init(id: "lunge12", title: "12 lunges scoring 75+", kind: .reps(exercise: "lunge", minScore: 75), goal: 12, xp: 40),
-        .init(id: "pushup10", title: "10 push-ups scoring 75+", kind: .reps(exercise: "pushup", minScore: 75), goal: 10, xp: 40),
-        .init(id: "press8", title: "8 push presses scoring 80+", kind: .reps(exercise: "pushpress", minScore: 80), goal: 8, xp: 50),
-        .init(id: "variety2", title: "Train 2 different exercises", kind: .exercises, goal: 2, xp: 35),
-        .init(id: "curl12", title: "12 curls scoring 80+", kind: .reps(exercise: "curl", minScore: 80), goal: 12, xp: 35),
+        .init(id: "pours3", title: "3 pours within ±5%", kind: .accuratePours(withinPct: 5), goal: 3, xp: 40),
+        .init(id: "shake2", title: "2 shakes scoring 85+", kind: .techniqueScore(.shake, min: 85), goal: 2, xp: 35),
+        .init(id: "stir2", title: "2 stirs scoring 85+", kind: .techniqueScore(.stir, min: 85), goal: 2, xp: 35),
+        .init(id: "drink1", title: "Build a full recipe", kind: .recipes, goal: 1, xp: 40),
+        .init(id: "drink85", title: "Build a drink scoring 85+", kind: .recipeScore(85), goal: 1, xp: 50),
+        .init(id: "attempts15", title: "15 measured attempts", kind: .attempts, goal: 15, xp: 30),
+        .init(id: "perfect1", title: "Land a 95+ attempt", kind: .perfect, goal: 1, xp: 35),
+        .init(id: "allthree", title: "Pour, shake and stir today", kind: .techniques, goal: 3, xp: 35),
+        .init(id: "pours10", title: "10 pours within ±10%", kind: .accuratePours(withinPct: 10), goal: 10, xp: 45),
+        .init(id: "drinks2", title: "Build 2 recipes", kind: .recipes, goal: 2, xp: 50),
     ]
 
-    /// Three challenges per day, picked deterministically so they're the same all day on every device.
+    /// Three per day, picked deterministically so they're the same all day.
     static func forDay(_ day: Date, calendar: Calendar = .current) -> [Challenge] {
         let ordinal = calendar.ordinality(of: .day, in: .era, for: day) ?? 0
         var picked: [Challenge] = []
@@ -189,14 +239,15 @@ enum DailyChallenges {
     }
 
     static func progress(_ c: Challenge, sessions: [SessionSnapshot]) -> Int {
+        let attempts = sessions.flatMap(\.attempts)
         switch c.kind {
-        case let .reps(exercise, minScore):
-            return sessions.filter { exercise == nil || $0.exerciseID == exercise }
-                .reduce(0) { $0 + $1.repScores.filter { $0 >= minScore }.count }
-        case .perfectReps: return sessions.reduce(0) { $0 + $1.perfectReps }
-        case .sessions: return sessions.filter { $0.reps > 0 }.count
-        case let .setAvg(min): return sessions.contains { $0.completedTarget && $0.avgScore >= min } ? 1 : 0
-        case .exercises: return Set(sessions.filter { $0.reps > 0 }.map(\.exerciseID)).count
+        case let .accuratePours(pct): return sessions.flatMap(\.pourErrors).filter { abs($0) <= pct }.count
+        case let .techniqueScore(kind, min): return attempts.filter { $0.kind == kind && $0.score >= min }.count
+        case .recipes: return sessions.filter { $0.mode == .recipe && $0.completed }.count
+        case let .recipeScore(min): return sessions.contains { $0.mode == .recipe && $0.completed && $0.avgScore >= min } ? 1 : 0
+        case .attempts: return attempts.count
+        case .perfect: return attempts.filter { $0.score >= 95 }.count
+        case .techniques: return Set(attempts.map(\.kind)).count
         }
     }
 }
@@ -212,5 +263,5 @@ enum Fmt {
         return t >= 60 ? "\(t / 60)m \(t % 60)s" : "\(t)s"
     }
 
-    static func speed(_ mps: Double) -> String { String(format: "%.2f", abs(mps)) }
+    static func one(_ v: Double) -> String { String(format: "%.1f", v) }
 }

@@ -21,18 +21,25 @@ struct MixologyAPI {
     struct RemoteSession: Codable {
         var id: String
         var exercise: String
+        var mode: String?
+        var title: String?
         var started_at: String
         var duration_s: Int
-        var reps: Int
-        var avg_score: Int
-        var best_score: Int
-        var xp: Int
         var target_reps: Int?
-        var rep_scores: [Int]
-        var faults: [String: Int]
+        var completed: Bool?
+        var attempts: [AttemptRecord]?
+        var faults: [String: Int]?
     }
 
-    enum APIError: Error { case server(String), badResponse }
+    enum APIError: LocalizedError {
+        case server(String), badResponse
+        var errorDescription: String? {
+            switch self {
+            case .server(let m): return m
+            case .badResponse: return "No response from the server."
+            }
+        }
+    }
 
     func makeRequest(action: String, body: [String: Any], timeout: TimeInterval = 12) throws -> URLRequest {
         var payload = body
@@ -68,12 +75,29 @@ struct MixologyAPI {
         struct Reply: Decodable { var saved: [String]? }
         let iso = ISO8601DateFormatter()
         let rows: [[String: Any]] = sessions.map { s in
-            ["id": s.id.uuidString, "exercise": s.exerciseID, "started_at": iso.string(from: s.startedAt),
-             "duration_s": Int(s.duration.rounded()), "reps": s.reps, "avg_score": s.avgScore, "best_score": s.bestScore,
-             "xp": XP.forSession(s), "rep_scores": s.repScores, "faults": s.faultCounts, "target": s.targetReps]
+            let attempts: [[String: Any]] = s.attempts.map { ["kind": $0.kind.rawValue, "score": $0.score, "values": $0.values] }
+            return ["id": s.id.uuidString, "exercise": s.refID, "mode": s.mode.rawValue, "title": s.title,
+                    "started_at": iso.string(from: s.startedAt), "duration_s": Int(s.duration.rounded()),
+                    "reps": s.attempts.count, "avg_score": s.avgScore, "best_score": s.bestScore, "xp": XP.forSession(s),
+                    "rep_scores": s.scores, "faults": s.faultCounts, "target": s.targetAttempts,
+                    "completed": s.completed, "attempts": attempts]
         }
         let reply = try await send(makeRequest(action: "sync_sessions", body: ["sessions": rows]), as: Reply.self)
         return reply.saved ?? []
+    }
+
+    /// Asks Hope (OpenAI, server-side) to write a recipe the camera can coach.
+    func recipe(request: String) async throws -> Recipe {
+        let req = try makeRequest(action: "recipe", body: ["request": request], timeout: 30)
+        let (data, resp) = try await session.data(for: req)
+        let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw APIError.server(obj["error"] as? String ?? "Hope couldn't write that one")
+        }
+        guard let r = obj["recipe"] as? [String: Any], let recipe = RecipeBook.fromAI(r) else {
+            throw APIError.server("That recipe didn't come back in a shape I can coach. Try rephrasing.")
+        }
+        return recipe
     }
 
     func listSessions() async throws -> [RemoteSession] {

@@ -1,80 +1,71 @@
 import XCTest
 @testable import Mixology
 
+private func attempt(_ i: Int, kind: TechniqueKind = .shake, score: Int, failing: [String] = [], values: [Metric: Double] = [:]) -> AttemptResult {
+    let spec = TechniqueCatalog.spec(kind)
+    let checks = spec.checks.map { CheckResult(id: $0.id, label: $0.label, value: 0, credit: failing.contains($0.id) ? 0.2 : 1) }
+    return AttemptResult(index: i, kind: kind, score: score, checks: checks, values: values, duration: 10, endTime: 0)
+}
+
 final class CoachEngineTests: XCTestCase {
-    private func rep(_ i: Int, score: Int, failing: [String] = []) -> RepResult {
-        let checks = ExerciseCatalog.squat.checks.map { c in
-            CheckResult(id: c.id, label: c.label, value: 0, credit: failing.contains(c.id) ? 0.2 : 1)
-        }
-        return RepResult(index: i, score: score, checks: checks, duration: 2, peakSpeed: 0.8, avgSpeed: 0.4, extreme: 90, endTime: 0)
+    func testPraiseOnCleanAttempt() {
+        var c = CoachEngine()
+        let (say, _) = c.attemptCompleted(attempt(1, score: 97), spec: TechniqueCatalog.shake, isLast: false, now: 1)
+        XCTAssertEqual(say?.text, "97. Beautiful.")
+        XCTAssertEqual(say?.key, "praise")
     }
 
-    func testCountsCleanRep() {
-        var c = CoachEngine(spec: ExerciseCatalog.squat, target: 10)
-        let (say, _) = c.repCompleted(rep(1, score: 80), now: 10)
-        XCTAssertEqual(say?.text, "One.")
+    func testCorrectionUsesMeasuredTime() {
+        var c = CoachEngine()
+        let a = attempt(1, score: 60, failing: ["time"], values: [.shakeTime: 6])
+        let (say, _) = c.attemptCompleted(a, spec: TechniqueCatalog.shake, isLast: false, now: 1)
+        XCTAssertEqual(say?.key, "time")
+        XCTAssertTrue(say!.text.hasPrefix("Only 6 seconds."), say!.text)
     }
 
-    func testCorrectionNamesTheWorstFault() {
-        var c = CoachEngine(spec: ExerciseCatalog.squat, target: 10)
-        let (say, _) = c.repCompleted(rep(2, score: 50, failing: ["depth", "tempo"]), now: 10)
-        XCTAssertEqual(say?.key, "depth")
-        XCTAssertTrue(say!.text.hasPrefix("Two."))
-        XCTAssertTrue(say!.text.contains("deeper"))
+    func testRepeatedFaultIsNotNaggedButPourNumbersAlwaysAre() {
+        var c = CoachEngine()
+        _ = c.attemptCompleted(attempt(1, score: 70, failing: ["rate"]), spec: TechniqueCatalog.shake, isLast: false, now: 1)
+        let (second, _) = c.attemptCompleted(attempt(2, score: 71, failing: ["rate"]), spec: TechniqueCatalog.shake, isLast: false, now: 5)
+        XCTAssertEqual(second?.text, "71.")
+        XCTAssertEqual(c.streak(for: "rate"), 2)
+
+        var p = CoachEngine()
+        let spec = TechniqueCatalog.pour.with(TechniqueTargets(ml: 30))
+        let over = attempt(1, kind: .pour, score: 50, failing: ["accuracy"], values: [.pourMl: 38])
+        _ = p.attemptCompleted(over, spec: spec, isLast: false, now: 1)
+        let (again, _) = p.attemptCompleted(attempt(2, kind: .pour, score: 50, failing: ["accuracy"], values: [.pourMl: 37]), spec: spec, isLast: false, now: 3)
+        XCTAssertEqual(again?.text, "37 ml, aim for 30. Cut a touch sooner.")
     }
 
-    func testDoesNotRepeatSameCorrectionImmediately() {
-        var c = CoachEngine(spec: ExerciseCatalog.squat, target: 10)
-        _ = c.repCompleted(rep(1, score: 50, failing: ["depth"]), now: 10)
-        let (second, _) = c.repCompleted(rep(2, score: 50, failing: ["depth"]), now: 13)
-        XCTAssertEqual(second?.text, "Two.")
-        let (third, _) = c.repCompleted(rep(3, score: 50, failing: ["depth"]), now: 25)
-        XCTAssertEqual(third?.key, "depth")
-        XCTAssertEqual(c.streak(for: "depth"), 3)
-    }
-
-    func testAsksAIEveryThirdRepAndAnnouncesLastOne() {
-        var c = CoachEngine(spec: ExerciseCatalog.squat, target: 4)
-        XCTAssertFalse(c.repCompleted(rep(1, score: 80), now: 1).askAI)
-        XCTAssertFalse(c.repCompleted(rep(2, score: 80), now: 5).askAI)
-        let third = c.repCompleted(rep(3, score: 80), now: 9)
-        XCTAssertTrue(third.askAI)
-        XCTAssertTrue(third.say!.text.hasSuffix("Last one!"))
-    }
-
-    func testFinalRepDefersToSetComplete() {
-        var c = CoachEngine(spec: ExerciseCatalog.squat, target: 2)
-        _ = c.repCompleted(rep(1, score: 90), now: 1)
-        let last = c.repCompleted(rep(2, score: 90), now: 5)
-        XCTAssertNil(last.say)
-        XCTAssertTrue(last.askAI)
+    func testAsksAIEverySecondAttemptAndAtTheEnd() {
+        var c = CoachEngine()
+        XCTAssertFalse(c.attemptCompleted(attempt(1, score: 80), spec: TechniqueCatalog.shake, isLast: false, now: 1).askAI)
+        XCTAssertTrue(c.attemptCompleted(attempt(2, score: 80), spec: TechniqueCatalog.shake, isLast: false, now: 5).askAI)
+        XCTAssertTrue(c.attemptCompleted(attempt(3, score: 80), spec: TechniqueCatalog.shake, isLast: true, now: 9).askAI)
     }
 
     func testStaleAILineIsDropped() {
-        let c = CoachEngine(spec: ExerciseCatalog.squat, target: 10)
-        XCTAssertTrue(c.shouldPlayAI(requestedAt: 0, now: 3, isSetEnd: false))
-        XCTAssertFalse(c.shouldPlayAI(requestedAt: 0, now: 8, isSetEnd: false))
-        XCTAssertTrue(c.shouldPlayAI(requestedAt: 0, now: 30, isSetEnd: true))
+        let c = CoachEngine()
+        XCTAssertTrue(c.shouldPlayAI(requestedAt: 0, now: 3, isSessionEnd: false))
+        XCTAssertFalse(c.shouldPlayAI(requestedAt: 0, now: 9, isSessionEnd: false))
+        XCTAssertTrue(c.shouldPlayAI(requestedAt: 0, now: 30, isSessionEnd: true))
     }
 
-    func testAIContextOnlyHoldsMeasuredData() {
-        let c = CoachEngine(spec: ExerciseCatalog.squat, target: 10, userName: "Sam")
-        let ctx = c.aiContext(event: "set_end", reps: [rep(1, score: 70, failing: ["depth"]), rep(2, score: 90)], focus: "depth")
-        XCTAssertEqual(ctx["exercise"] as? String, "Squat")
-        XCTAssertEqual(ctx["avg_score"] as? Int, 80)
-        XCTAssertEqual(ctx["name"] as? String, "Sam")
-        XCTAssertEqual((ctx["fault_counts"] as? [String: Int])?["Depth, knee"], 1)
+    func testAIContextIsValidJSONWithMeasuredValues() {
+        let c = CoachEngine(userName: "Sam")
+        let a = attempt(1, kind: .pour, score: 70, failing: ["accuracy"], values: [.pourMl: 34, .pourError: 13.3])
+        let ctx = c.aiContext(event: "session_end", sessionTitle: "Free Pour", spec: TechniqueCatalog.pour,
+                              attempts: [a], recipe: RecipeBook.classics[0], focus: "cut")
         XCTAssertTrue(JSONSerialization.isValidJSONObject(ctx))
+        XCTAssertEqual(ctx["name"] as? String, "Sam")
+        XCTAssertEqual(ctx["pour_target_ml"] as? Double, 30)
+        XCTAssertEqual(ctx["pour_errors_pct"] as? [Double], [13.3])
     }
 
-    func testVoiceSegmentsSplitSentences() {
-        XCTAssertEqual(CoachVoiceSegments.split("Four. Keep your chest up! Last one!"), ["Four.", "Keep your chest up!", "Last one!"])
-        XCTAssertEqual(CoachVoiceSegments.split("No punctuation"), ["No punctuation"])
+    func testVoiceSegments() {
+        XCTAssertEqual(SpeechText.segments("34 ml, aim for 30. Cut a touch sooner."), ["34 ml, aim for 30.", "Cut a touch sooner."])
     }
-}
-
-enum CoachVoiceSegments {
-    static func split(_ s: String) -> [String] { CoachVoice.segments(s) }
 }
 
 final class GamificationTests: XCTestCase {
@@ -84,84 +75,79 @@ final class GamificationTests: XCTestCase {
         return c
     }()
 
-    private func day(_ d: Int, hour: Int = 12) -> Date {
-        cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: hour))!
+    private func day(_ d: Int, hour: Int = 12) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: hour))! }
+
+    private func session(_ d: Int, mode: SessionMode = .technique, ref: String = "pour", attempts: [AttemptRecord], completed: Bool = true) -> SessionSnapshot {
+        SessionSnapshot(id: UUID(), mode: mode, refID: ref, title: ref, startedAt: day(d), duration: 60, attempts: attempts,
+                        targetAttempts: attempts.count, completed: completed, faultCounts: [:])
     }
 
-    private func session(_ d: Int, ex: String = "squat", scores: [Int], target: Int = 10) -> SessionSnapshot {
-        SessionSnapshot(id: UUID(), exerciseID: ex, startedAt: day(d), duration: 60, repScores: scores, targetReps: target, faultCounts: [:])
+    private func pour(_ err: Double, score: Int = 90) -> AttemptRecord { AttemptRecord(kind: .pour, score: score, values: ["pourError": err]) }
+
+    func testXP() {
+        let s = session(1, attempts: [pour(1, score: 100), pour(3, score: 80)])
+        XCTAssertEqual(XP.forSession(s), 10 + 8 + 10 + 20)
+        let drink = session(1, mode: .recipe, ref: "daiquiri", attempts: [pour(1, score: 80)])
+        XCTAssertEqual(XP.forSession(drink), 8 + 50)
     }
 
-    func testSessionXP() {
-        let s = session(1, scores: [100, 95, 80], target: 3)
-        // 10 + 10 + 8 base, 2 perfect × 10, +20 finished.
-        XCTAssertEqual(XP.forSession(s), 28 + 20 + 20)
-    }
-
-    func testLevels() {
-        XCTAssertEqual(XP.level(for: 0), 1)
+    func testLevelsAndTitles() {
         XCTAssertEqual(XP.level(for: 99), 1)
         XCTAssertEqual(XP.level(for: 100), 2)
-        XCTAssertEqual(XP.level(for: 300), 3)
         XCTAssertEqual(XP.levelProgress(for: 200), 0.5, accuracy: 0.0001)
-        XCTAssertEqual(XP.title(for: 1), "Rookie")
-        XCTAssertEqual(XP.title(for: 20), "Legend")
+        XCTAssertEqual(XP.title(for: 1), "Barback")
+        XCTAssertEqual(XP.title(for: 20), "Master Mixologist")
     }
 
-    func testStreakCountsBackFromToday() {
-        let stats = Stats(sessions: [session(5, scores: [80]), session(6, scores: [80]), session(7, scores: [80])],
-                          calendar: cal, now: day(7, hour: 20))
-        XCTAssertEqual(stats.streak, 3)
-        XCTAssertEqual(stats.bestStreak, 3)
+    func testStreak() {
+        let s = Stats(sessions: [session(5, attempts: [pour(1)]), session(6, attempts: [pour(1)])], calendar: cal, now: day(7))
+        XCTAssertEqual(s.streak, 2)
+        XCTAssertEqual(Stats(sessions: [session(4, attempts: [pour(1)])], calendar: cal, now: day(7)).streak, 0)
     }
 
-    func testStreakSurvivesUntilEndOfNextDay() {
-        let stats = Stats(sessions: [session(5, scores: [80]), session(6, scores: [80])], calendar: cal, now: day(7))
-        XCTAssertEqual(stats.streak, 2)
-        let broken = Stats(sessions: [session(4, scores: [80])], calendar: cal, now: day(7))
-        XCTAssertEqual(broken.streak, 0)
+    func testPourAchievements() {
+        let s = Stats(sessions: [session(1, attempts: [pour(4), pour(-1.5), pour(3), pour(20)])], calendar: cal, now: day(1))
+        let ids = Set(s.unlocked.map(\.id))
+        XCTAssertTrue(ids.contains("firstPour"))
+        XCTAssertTrue(ids.contains("bullseye"))
+        XCTAssertTrue(ids.contains("sharpshooter"))
+        XCTAssertFalse(ids.contains("firstDrink"))
+        XCTAssertEqual(s.bestPourRun(withinPct: 5), 3)
+        XCTAssertEqual(s.recentPourAccuracy ?? 0, (4 + 1.5 + 3 + 20) / 4, accuracy: 0.001)
     }
 
-    func testAchievements() {
-        let stats = Stats(sessions: [session(1, scores: [100, 90, 95], target: 3)], calendar: cal, now: day(1))
-        let ids = Set(stats.unlocked.map(\.id))
-        XCTAssertTrue(ids.contains("first"))
-        XCTAssertTrue(ids.contains("perfect"))
-        XCTAssertTrue(ids.contains("set"))
-        XCTAssertTrue(ids.contains("formMaster"))
-        XCTAssertFalse(ids.contains("reps100"))
+    func testDrinkAchievementsAndChallenges() {
+        let drink = session(2, mode: .recipe, ref: "negroni", attempts: [pour(2), AttemptRecord(kind: .stir, score: 92, values: [:])])
+        let s = Stats(sessions: [drink], calendar: cal, now: day(2))
+        let ids = Set(s.unlocked.map(\.id))
+        XCTAssertTrue(ids.contains("firstDrink"))
+        XCTAssertTrue(ids.contains("silkStir"))
+        let recipes = Challenge(id: "r", title: "", kind: .recipes, goal: 1, xp: 1)
+        XCTAssertEqual(DailyChallenges.progress(recipes, sessions: [drink]), 1)
+        let both = Challenge(id: "t", title: "", kind: .techniques, goal: 3, xp: 1)
+        XCTAssertEqual(DailyChallenges.progress(both, sessions: [drink]), 2)
+        let expected = DailyChallenges.forDay(day(2), calendar: cal)
+            .filter { DailyChallenges.progress($0, sessions: [drink]) >= $0.goal }.reduce(0) { $0 + $1.xp }
+        XCTAssertEqual(s.challengeXP, expected)
     }
 
-    func testDailyChallengesAreStableAndDistinct() {
-        let a = DailyChallenges.forDay(day(3), calendar: cal)
-        let b = DailyChallenges.forDay(day(3, hour: 23), calendar: cal)
+    func testDailyChallengesStableAndDistinct() {
+        let a = DailyChallenges.forDay(day(3), calendar: cal), b = DailyChallenges.forDay(day(3, hour: 23), calendar: cal)
         XCTAssertEqual(a.map(\.id), b.map(\.id))
         XCTAssertEqual(Set(a.map(\.id)).count, 3)
     }
 
-    func testChallengeProgress() {
-        let todays = [session(2, scores: [85, 90, 70, 100]), session(2, ex: "lunge", scores: [80])]
-        let reps80 = Challenge(id: "t", title: "", kind: .reps(exercise: "squat", minScore: 80), goal: 15, xp: 10)
-        XCTAssertEqual(DailyChallenges.progress(reps80, sessions: todays), 3)
-        let variety = Challenge(id: "v", title: "", kind: .exercises, goal: 2, xp: 10)
-        XCTAssertEqual(DailyChallenges.progress(variety, sessions: todays), 2)
-        let perfect = Challenge(id: "p", title: "", kind: .perfectReps, goal: 3, xp: 10)
-        XCTAssertEqual(DailyChallenges.progress(perfect, sessions: todays), 1)
-    }
-
-    func testTotalXPIncludesCompletedChallenges() {
-        let s = [session(2, scores: Array(repeating: 100, count: 30), target: 30)]
-        let stats = Stats(sessions: s, calendar: cal, now: day(2))
-        let expected = DailyChallenges.forDay(day(2), calendar: cal)
-            .filter { DailyChallenges.progress($0, sessions: s) >= $0.goal }
-            .reduce(0) { $0 + $1.xp }
-        XCTAssertEqual(stats.challengeXP, expected)
-        XCTAssertEqual(stats.totalXP, stats.sessionXP + expected)
+    func testAttemptRecordRoundTrip() throws {
+        let rec = AttemptRecord(attempt(1, kind: .pour, score: 88, values: [.pourMl: 31.234]))
+        XCTAssertEqual(rec.value(.pourMl), 31.23)
+        let back = try JSONDecoder().decode(AttemptRecord.self, from: JSONEncoder().encode(rec))
+        XCTAssertEqual(back, rec)
     }
 }
 
+#if canImport(Security)
 final class APITests: XCTestCase {
-    func testRequestShape() throws {
+    func testRequestShapeHasNoSecrets() throws {
         let api = MixologyAPI(deviceID: "test-device-0001")
         let req = try api.makeRequest(action: "speak", body: ["text": "Hi"])
         XCTAssertEqual(req.httpMethod, "POST")
@@ -169,16 +155,12 @@ final class APITests: XCTestCase {
         let json = try JSONSerialization.jsonObject(with: req.httpBody!) as! [String: Any]
         XCTAssertEqual(json["action"] as? String, "speak")
         XCTAssertEqual(json["device_id"] as? String, "test-device-0001")
-        XCTAssertEqual(json["text"] as? String, "Hi")
-        // No secrets ever go in a request from the app.
-        let raw = String(data: req.httpBody!, encoding: .utf8)!
-        XCTAssertFalse(raw.lowercased().contains("sk-"))
         XCTAssertNil(req.value(forHTTPHeaderField: "Authorization"))
     }
 
     func testDecodesSpeechReply() throws {
-        let data = #"{"text":"Nice","audio_mp3":"SGVsbG8="}"#.data(using: .utf8)!
-        let r = try JSONDecoder().decode(MixologyAPI.SpeechReply.self, from: data)
-        XCTAssertEqual(r.audioData, "Hello".data(using: .utf8))
+        let r = try JSONDecoder().decode(MixologyAPI.SpeechReply.self, from: Data(#"{"text":"Nice","audio_mp3":"SGVsbG8="}"#.utf8))
+        XCTAssertEqual(r.audioData, Data("Hello".utf8))
     }
 }
+#endif

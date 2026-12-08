@@ -1,10 +1,10 @@
 import SwiftUI
 import SwiftData
 
-struct TrainView: View {
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
+struct PracticeView: View {
+    @Query(sort: \BarSession.startedAt, order: .reverse) private var sessions: [BarSession]
     @AppStorage(SettingsKey.name) private var name = ""
-    @State private var picked: ExerciseSpec?
+    @State private var picked: TechniqueSpec?
 
     private var stats: Stats { Stats(sessions: sessions.map(\.snapshot)) }
 
@@ -14,18 +14,29 @@ struct TrainView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     header
                     todayCard
-                    SectionHeader(title: "Exercises", trailing: "\(ExerciseCatalog.all.count) moves")
-                    ForEach(ExerciseCatalog.all) { ex in
-                        Button { picked = ex } label: { ExerciseRow(spec: ex, best: stats.personalBest(exercise: ex.id)) }
+                    if let acc = stats.recentPourAccuracy {
+                        Card {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Pour accuracy").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                                    Text("average error, last 20 pours").font(.system(size: 13)).foregroundStyle(Theme.textDim)
+                                }
+                                Spacer()
+                                Text("±\(Fmt.one(acc))%").font(.display(36)).foregroundStyle(acc <= 8 ? Theme.lime : Theme.amber)
+                            }
+                        }
+                    }
+                    SectionHeader(title: "Techniques", trailing: "\(TechniqueCatalog.all.count) drills")
+                    ForEach(TechniqueCatalog.all) { t in
+                        Button { picked = t } label: { TechniqueRow(spec: t, best: stats.personalBest(t.id)) }
                             .buttonStyle(.plain)
                     }
                 }
                 .padding(16)
             }
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("")
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(item: $picked) { ex in SessionSetupSheet(spec: ex, personalBest: stats.personalBest(exercise: ex.id)) }
+            .sheet(item: $picked) { t in TechniqueSetupSheet(spec: t, personalBest: stats.personalBest(t.id)) }
         }
     }
 
@@ -34,7 +45,7 @@ struct TrainView: View {
         return HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("MIXOLOGY").font(.display(40)).foregroundStyle(.white)
-                Text(name.isEmpty ? "Your AI movement coach" : "Ready when you are, \(name)")
+                Text(name.isEmpty ? "Your AI bar coach" : "Bar's open, \(name)")
                     .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.textDim)
             }
             Spacer()
@@ -46,7 +57,7 @@ struct TrainView: View {
                 Text("LVL \(s.level) · \(XP.title(for: s.level))").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.cyan)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(s.streak) day streak, level \(s.level)")
+            .accessibilityLabel("\(s.streak) day streak, level \(s.level), \(XP.title(for: s.level))")
         }
     }
 
@@ -68,8 +79,8 @@ struct TrainView: View {
     }
 }
 
-struct ExerciseRow: View {
-    var spec: ExerciseSpec
+struct TechniqueRow: View {
+    var spec: TechniqueSpec
     var best: Int
     var body: some View {
         HStack(spacing: 14) {
@@ -84,7 +95,7 @@ struct ExerciseRow: View {
                     ForEach(0..<3, id: \.self) { i in
                         Rectangle().fill(i < spec.difficulty ? Theme.lavender : Theme.chip).frame(width: 16, height: 4)
                     }
-                    Text("\(spec.checks.count) form checks").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textFaint)
+                    Text("\(spec.checks.count) technique checks").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textFaint)
                         .padding(.leading, 4)
                 }
             }
@@ -95,6 +106,7 @@ struct ExerciseRow: View {
             }
         }
         .padding(12)
+        .frame(minHeight: 76)
         .background(RoundedRectangle(cornerRadius: Theme.radius + 4).fill(Theme.panel))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius + 4).stroke(Theme.stroke))
         .contentShape(Rectangle())
@@ -103,77 +115,82 @@ struct ExerciseRow: View {
     }
 }
 
-struct SessionSetupSheet: View {
-    let spec: ExerciseSpec
+struct TechniqueSetupSheet: View {
+    let spec: TechniqueSpec
     let personalBest: Int
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(SettingsKey.heightCm) private var heightCm = 175.0
-    @AppStorage(SettingsKey.voiceOn) private var voiceOn = true
-    @AppStorage(SettingsKey.aiCoach) private var aiCoach = true
-    @AppStorage(SettingsKey.style) private var style = CoachStyle.calm.rawValue
-    @AppStorage(SettingsKey.name) private var name = ""
-    @State private var target = 10
+    @State private var attempts = 3
+    @State private var targetMl = 30.0
     @State private var session: SessionViewModel?
 
+    private var configured: TechniqueSpec { spec.kind == .pour ? spec.with(TechniqueTargets(ml: targetMl)) : spec }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Capsule().fill(Theme.chip).frame(width: 40, height: 5).frame(maxWidth: .infinity)
-            HStack(spacing: 12) {
-                Image(systemName: spec.symbol).font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.lime)
-                VStack(alignment: .leading) {
-                    Text(spec.name.uppercased()).font(.display(34)).foregroundStyle(.white)
-                    Text(personalBest > 0 ? "Personal best \(personalBest)" : "No sessions yet")
-                        .font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.textDim)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Capsule().fill(Theme.chip).frame(width: 40, height: 5).frame(maxWidth: .infinity)
+                HStack(spacing: 12) {
+                    Image(systemName: spec.symbol).font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.lime)
+                    VStack(alignment: .leading) {
+                        Text(spec.name.uppercased()).font(.display(34)).foregroundStyle(.white)
+                        Text(personalBest > 0 ? "Personal best \(personalBest)" : "No attempts yet")
+                            .font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.textDim)
+                    }
                 }
-            }
-            Card {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Camera set-up", systemImage: "camera.viewfinder").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.lime)
-                    Text(spec.cameraHint).font(.system(size: 15)).foregroundStyle(.white)
-                    Text("Prop your phone up at hip height. You'll see yourself mirrored with live form overlays.")
-                        .font(.system(size: 14)).foregroundStyle(Theme.textDim)
+                Card {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Camera set-up", systemImage: "camera.viewfinder").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.lime)
+                        Text(spec.cameraHint).font(.system(size: 15)).foregroundStyle(.white)
+                        Text(spec.kind == .pour
+                             ? "Use water to practise. Pour volume is timed from your bottle tilt and your pourer's flow rate (set it in Profile)."
+                             : "You'll see yourself mirrored with your working arm and hand tracked live.")
+                            .font(.system(size: 14)).foregroundStyle(Theme.textDim)
+                    }
                 }
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Target reps").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                HStack(spacing: 6) {
-                    ForEach([5, 8, 10, 12, 15, 20], id: \.self) { n in
-                        Button { target = n } label: {
-                            Text("\(n)").font(.displayBold(22))
-                                .foregroundStyle(target == n ? Color.black : .white)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(RoundedRectangle(cornerRadius: 3).fill(target == n ? Theme.cyan : Theme.chip))
+                if spec.kind == .pour {
+                    chooser(title: "Target pour", values: [15, 22, 30, 45, 60], selected: Int(targetMl), label: { "\($0) ml" }) { targetMl = Double($0) }
+                }
+                chooser(title: "Attempts", values: spec.kind == .pour ? [3, 5, 8, 10] : [1, 2, 3, 5], selected: attempts, label: { "\($0)" }) { attempts = $0 }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Checks Hope scores every attempt").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    ForEach(configured.checks) { c in
+                        HStack(spacing: 8) {
+                            Rectangle().fill(Theme.tint(c.tint)).frame(width: 10, height: 10)
+                            Text(c.label).font(.system(size: 14)).foregroundStyle(Theme.textDim)
+                            Spacer()
+                            Text(c.targetText).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textFaint)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(n) reps")
-                        .accessibilityAddTraits(target == n ? .isSelected : [])
                     }
                 }
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Checks Hope scores every rep").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                ForEach(spec.checks) { c in
-                    HStack(spacing: 8) {
-                        Rectangle().fill(Theme.tint(c.tint)).frame(width: 10, height: 10)
-                        Text(c.label).font(.system(size: 14)).foregroundStyle(Theme.textDim)
-                        Spacer()
-                        Text(c.targetText).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textFaint)
-                    }
+                PrimaryButton(title: "Start", symbol: "play.fill") {
+                    session = SessionViewModel(plan: .technique(configured, attempts: attempts), settings: .load(), personalBest: personalBest)
                 }
             }
-            Spacer(minLength: 0)
-            PrimaryButton(title: "Start set", symbol: "play.fill") {
-                session = SessionViewModel(spec: spec, target: target, heightCm: heightCm,
-                                           style: CoachStyle(rawValue: style) ?? .calm, aiCoach: aiCoach, voiceOn: voiceOn,
-                                           userName: name, personalBest: personalBest)
-            }
+            .padding(20)
         }
-        .padding(20)
         .background(Theme.bg.ignoresSafeArea())
         .presentationDetents([.large])
-        .presentationDragIndicator(.hidden)
-        .onAppear { target = spec.defaultTarget }
+        .onAppear { attempts = spec.defaultAttempts; targetMl = spec.targetMl }
         .fullScreenCover(item: $session, onDismiss: { dismiss() }) { m in SessionView(model: m) }
+    }
+
+    private func chooser(title: String, values: [Int], selected: Int, label: @escaping (Int) -> String, pick: @escaping (Int) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+            HStack(spacing: 6) {
+                ForEach(values, id: \.self) { n in
+                    Button { pick(n) } label: {
+                        Text(label(n)).font(.displayBold(20))
+                            .foregroundStyle(selected == n ? Color.black : .white)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(RoundedRectangle(cornerRadius: 3).fill(selected == n ? Theme.cyan : Theme.chip))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(title) \(label(n))")
+                    .accessibilityAddTraits(selected == n ? .isSelected : [])
+                }
+            }
+        }
     }
 }
 

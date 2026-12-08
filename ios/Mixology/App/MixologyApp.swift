@@ -4,10 +4,10 @@ import SwiftData
 @main
 struct MixologyApp: App {
     let container: ModelContainer = {
-        do { return try ModelContainer(for: WorkoutSession.self) }
+        do { return try ModelContainer(for: BarSession.self, SavedRecipe.self) }
         catch {
-            // A broken store should never block training: fall back to memory for this launch.
-            return try! ModelContainer(for: WorkoutSession.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            // A broken store should never block practice: fall back to memory for this launch.
+            return try! ModelContainer(for: BarSession.self, SavedRecipe.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         }
     }()
 
@@ -38,7 +38,8 @@ struct RootView: View {
         Group {
             if onboarded {
                 TabView {
-                    TrainView().tabItem { Label("Train", systemImage: "figure.strengthtraining.functional") }
+                    PracticeView().tabItem { Label("Practice", systemImage: "drop.fill") }
+                    RecipesView().tabItem { Label("Recipes", systemImage: "wineglass.fill") }
                     StatsView().tabItem { Label("Progress", systemImage: "chart.bar.fill") }
                     ChallengesView().tabItem { Label("Challenges", systemImage: "trophy.fill") }
                     ProfileView().tabItem { Label("Profile", systemImage: "person.crop.circle") }

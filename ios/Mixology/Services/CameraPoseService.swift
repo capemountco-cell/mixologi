@@ -11,11 +11,18 @@ final class CameraPoseService: NSObject, AVCaptureVideoDataOutputSampleBufferDel
     private let sessionQueue = DispatchQueue(label: "mixology.camera.session")
     private let visionQueue = DispatchQueue(label: "mixology.camera.vision", qos: .userInteractive)
     private let request = VNDetectHumanBodyPoseRequest()
+    private let handRequest: VNDetectHumanHandPoseRequest = {
+        let r = VNDetectHumanHandPoseRequest()
+        r.maximumHandCount = 2
+        return r
+    }()
+    /// Hand tracking costs extra time per frame; only on when the technique needs it.
+    var tracksHands = true
     private var input: AVCaptureDeviceInput?
     private(set) var position: AVCaptureDevice.Position = .front
 
-    /// Called on the main thread with each detected pose (nil when nobody is visible).
-    var onPose: ((Pose?) -> Void)?
+    /// Called on the main thread with each detected body pose (nil when nobody is visible) and hands.
+    var onPose: ((Pose?, [HandPose]) -> Void)?
     /// Frames per second actually analysed.
     private(set) var fps: Double = 0
     private var lastFrame = CFAbsoluteTimeGetCurrent()
@@ -75,31 +82,48 @@ final class CameraPoseService: NSObject, AVCaptureVideoDataOutputSampleBufferDel
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pixel = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let w = CGFloat(CVPixelBufferGetWidth(pixel)), h = CGFloat(CVPixelBufferGetHeight(pixel))
-        let ts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
         let handler = VNImageRequestHandler(cvPixelBuffer: pixel, orientation: .up)
         var pose: Pose?
+        var hands: [HandPose] = []
+        let aspect = w / max(h, 1)
         do {
-            try handler.perform([request])
+            try handler.perform(tracksHands ? [request, handRequest] : [request])
             if let obs = request.results?.max(by: { $0.confidence < $1.confidence }) {
-                pose = Self.makePose(obs, aspect: w / max(h, 1), timestamp: ts)
+                pose = Self.makePose(obs, aspect: aspect)
             }
+            if tracksHands { hands = (handRequest.results ?? []).compactMap { Self.makeHand($0, aspect: aspect) } }
         } catch {
             pose = nil
         }
         let now = CFAbsoluteTimeGetCurrent()
         fps = fps * 0.9 + (1 / max(0.001, now - lastFrame)) * 0.1
         lastFrame = now
-        DispatchQueue.main.async { [weak self] in self?.onPose?(pose) }
+        DispatchQueue.main.async { [weak self] in self?.onPose?(pose, hands) }
     }
 
     private static let map: [VNHumanBodyPoseObservation.JointName: Joint] = [
-        .nose: .nose, .leftEye: .leftEye, .rightEye: .rightEye, .leftEar: .leftEar, .rightEar: .rightEar, .neck: .neck,
+        .nose: .nose, .leftEar: .leftEar, .rightEar: .rightEar, .neck: .neck,
         .leftShoulder: .leftShoulder, .rightShoulder: .rightShoulder, .leftElbow: .leftElbow, .rightElbow: .rightElbow,
         .leftWrist: .leftWrist, .rightWrist: .rightWrist, .leftHip: .leftHip, .rightHip: .rightHip,
-        .leftKnee: .leftKnee, .rightKnee: .rightKnee, .leftAnkle: .leftAnkle, .rightAnkle: .rightAnkle, .root: .root,
     ]
 
-    static func makePose(_ obs: VNHumanBodyPoseObservation, aspect: CGFloat, timestamp: TimeInterval) -> Pose? {
+    private static let handMap: [VNHumanHandPoseObservation.JointName: HandJoint] = [
+        .wrist: .wrist, .thumbTip: .thumbTip, .indexMCP: .indexMCP, .indexTip: .indexTip,
+        .middleMCP: .middleMCP, .middleTip: .middleTip, .littleMCP: .littleMCP,
+    ]
+
+    static func makeHand(_ obs: VNHumanHandPoseObservation, aspect: CGFloat) -> HandPose? {
+        guard let all = try? obs.recognizedPoints(.all) else { return nil }
+        var pts: [HandJoint: CGPoint] = [:]
+        for (name, p) in all {
+            guard let j = handMap[name], p.confidence > 0.3 else { continue }
+            pts[j] = CGPoint(x: p.location.x, y: 1 - p.location.y)
+        }
+        guard pts[.wrist] != nil, pts.count >= 3 else { return nil }
+        return HandPose(points: pts, aspect: aspect)
+    }
+
+    static func makePose(_ obs: VNHumanBodyPoseObservation, aspect: CGFloat) -> Pose? {
         guard let all = try? obs.recognizedPoints(.all) else { return nil }
         var pts: [Joint: CGPoint] = [:]
         var conf: [Joint: Float] = [:]
@@ -109,7 +133,7 @@ final class CameraPoseService: NSObject, AVCaptureVideoDataOutputSampleBufferDel
             pts[j] = CGPoint(x: p.location.x, y: 1 - p.location.y)
             conf[j] = p.confidence
         }
-        guard pts.count >= 4 else { return nil }
-        return Pose(points: pts, confidence: conf, aspect: aspect, timestamp: timestamp)
+        guard pts.count >= 3 else { return nil }
+        return Pose(points: pts, confidence: conf, aspect: aspect)
     }
 }

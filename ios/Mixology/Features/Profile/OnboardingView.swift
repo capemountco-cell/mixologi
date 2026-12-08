@@ -3,7 +3,8 @@ import SwiftUI
 struct OnboardingView: View {
     var onDone: () -> Void
     @AppStorage(SettingsKey.name) private var name = ""
-    @AppStorage(SettingsKey.heightCm) private var heightCm = 175.0
+    @AppStorage(SettingsKey.heightCm) private var heightCm = BarDefaults.heightCm
+    @AppStorage(SettingsKey.handedness) private var handedness = Handedness.right.rawValue
     @AppStorage(SettingsKey.style) private var style = CoachStyle.calm.rawValue
     @State private var page = 0
 
@@ -22,7 +23,7 @@ struct OnboardingView: View {
             }
             .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)).combined(with: .opacity))
             Spacer()
-            PrimaryButton(title: page < 2 ? "Continue" : "Start training", symbol: page < 2 ? "arrow.right" : "play.fill") {
+            PrimaryButton(title: page < 2 ? "Continue" : "Open the bar", symbol: page < 2 ? "arrow.right" : "play.fill") {
                 if page < 2 { withAnimation { page += 1 } }
                 else {
                     Task {
@@ -39,17 +40,17 @@ struct OnboardingView: View {
     private var intro: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("MIXOLOGY").font(.display(64)).foregroundStyle(.white)
-            Text("A personal coach that watches every rep.").font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.lime)
-            feature("camera.viewfinder", "Mirrored live view", "See yourself with your joints, angles and bar path tracked in real time.")
-            feature("waveform", "Hope talks you through it", "Instant corrections, rep counts and encouragement out loud, adapted to how you move.")
-            feature("trophy.fill", "Score every rep", "Form scores, streaks, daily challenges, achievements and levels.")
+            Text("A bar coach that watches every pour.").font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.lime)
+            feature("camera.viewfinder", "Mirrored live view", "See yourself with your arm, hand, bottle tilt and tin travel tracked in real time.")
+            feature("waveform", "Hope talks you through it", "Pour numbers, corrections and encouragement out loud, adapted to how you work.")
+            feature("trophy.fill", "Score every pour, shake and stir", "Technique scores, recipes, streaks, daily challenges, achievements and levels.")
         }
     }
 
     private var aboutYou: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("ABOUT YOU").font(.display(44)).foregroundStyle(.white)
-            Text("Your height lets Hope turn camera pixels into real centimetres and speeds.")
+            Text("Your height lets Hope turn camera pixels into real centimetres. Your pouring hand tells her which arm to watch.")
                 .font(.system(size: 16)).foregroundStyle(Theme.textDim)
             TextField("", text: $name, prompt: Text("First name").foregroundStyle(Theme.textFaint))
                 .font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
@@ -65,6 +66,10 @@ struct OnboardingView: View {
             }
             .padding(14)
             .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.panel))
+            Picker("Pouring hand", selection: $handedness) {
+                ForEach(Handedness.allCases) { Text($0.title).tag($0.rawValue) }
+            }
+            .pickerStyle(.segmented).frame(minHeight: 44)
         }
     }
 
@@ -96,8 +101,8 @@ struct OnboardingView: View {
     private func blurb(_ s: CoachStyle) -> String {
         switch s {
         case .calm: return "Warm, steady encouragement."
-        case .hype: return "High energy. Let's go!"
-        case .technical: return "Angles, joints and precise cues."
+        case .hype: return "Big energy, service-rush pace."
+        case .technical: return "Numbers, timings and precise bar cues."
         }
     }
 

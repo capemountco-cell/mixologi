@@ -42,7 +42,7 @@ targets:
         UIRequiredDeviceCapabilities: [arm64]
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UIUserInterfaceStyle: Dark
-        NSCameraUsageDescription: Mixology watches your movement on-device to count reps and coach your form. Video never leaves your phone.
+        NSCameraUsageDescription: Mixology watches your hands and arms on-device to measure your pours, shakes and stirs. Video never leaves your phone.
         ITSAppUsesNonExemptEncryption: false
   MixologyTests:
     type: bundle.unit-test
