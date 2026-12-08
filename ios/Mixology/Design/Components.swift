@@ -171,3 +171,18 @@ struct StatTile: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+/// The Mixology serif wordmark (template image, tinted white by default).
+struct Wordmark: View {
+    var width: CGFloat
+    var color: Color = .white
+    var body: some View {
+        Image("Wordmark")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: width)
+            .foregroundStyle(color)
+            .accessibilityLabel("Mixology")
+    }
+}

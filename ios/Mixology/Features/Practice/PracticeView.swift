@@ -43,8 +43,8 @@ struct PracticeView: View {
     private var header: some View {
         let s = stats
         return HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("MIXOLOGY").font(.display(40)).foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 6) {
+                Wordmark(width: 190)
                 Text(name.isEmpty ? "Your AI bar coach" : "Bar's open, \(name)")
                     .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.textDim)
             }

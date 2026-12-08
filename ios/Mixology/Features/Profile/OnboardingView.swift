@@ -39,8 +39,9 @@ struct OnboardingView: View {
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("MIXOLOGY").font(.display(64)).foregroundStyle(.white)
-            Text("A bar coach that watches every pour.").font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.lime)
+            Wordmark(width: 300).padding(.top, 24)
+            Rectangle().fill(Theme.cyan).frame(width: 40, height: 2)
+            Text("A bar coach that watches every pour.").font(.system(size: 28, weight: .semibold, design: .serif)).foregroundStyle(Theme.lime)
             feature("camera.viewfinder", "Mirrored live view", "See yourself with your arm, hand, bottle tilt and tin travel tracked in real time.")
             feature("waveform", "Hope talks you through it", "Pour numbers, corrections and encouragement out loud, adapted to how you work.")
             feature("trophy.fill", "Score every pour, shake and stir", "Technique scores, recipes, streaks, daily challenges, achievements and levels.")
