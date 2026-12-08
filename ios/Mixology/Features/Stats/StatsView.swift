@@ -13,7 +13,7 @@ struct StatsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("PROGRESS").font(.display(40)).foregroundStyle(.white)
+                    Text("PROGRESS").font(.display(40)).foregroundStyle(Theme.text)
                     levelCard
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                         Card { StatTile(label: "Attempts", value: "\(stats.totalAttempts)") }
@@ -24,7 +24,7 @@ struct StatsView: View {
                     if filtered.isEmpty {
                         Card {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("No sessions yet").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                                Text("No sessions yet").font(.system(size: 16, weight: .regular)).foregroundStyle(Theme.text)
                                 Text("Finish a drill on Practice or build a drink on Recipes and your scores will chart here.")
                                     .font(.system(size: 14)).foregroundStyle(Theme.textDim)
                             }
@@ -40,7 +40,7 @@ struct StatsView: View {
                 }
                 .padding(16)
             }
-            .background(Theme.bg.ignoresSafeArea())
+            .background(LuxeBackground())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: UUID.self) { id in
                 if let s = sessions.first(where: { $0.id == id }) { SessionDetailView(session: s) }
@@ -54,14 +54,14 @@ struct StatsView: View {
             HStack(spacing: 16) {
                 ZStack {
                     ScoreRing(progress: XP.levelProgress(for: s.totalXP), color: Theme.cyan, lineWidth: 8)
-                    Text("\(s.level)").font(.display(36)).foregroundStyle(.white)
+                    Text("\(s.level)").font(.display(36)).foregroundStyle(Theme.text)
                 }
                 .frame(width: 76, height: 76)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(XP.title(for: s.level).uppercased()).font(.display(26)).foregroundStyle(.white)
+                    Text(XP.title(for: s.level).uppercased()).font(.display(26)).foregroundStyle(Theme.text)
                     Text("\(s.totalXP) XP · \(XP.threshold(level: s.level + 1) - s.totalXP) to level \(s.level + 1)")
                         .font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.textDim)
-                    Text("This week: \(s.weekAttempts) attempts").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.lime)
+                    Text("This week: \(s.weekAttempts) attempts").font(.system(size: 14, weight: .regular)).foregroundStyle(Theme.lime)
                 }
                 Spacer()
             }
@@ -80,7 +80,7 @@ struct StatsView: View {
 
     private func chip(_ id: String, _ title: String) -> some View {
         Button { filter = id } label: {
-            Text(title).font(.system(size: 15, weight: .semibold))
+            Text(title).font(.system(size: 15, weight: .regular))
                 .foregroundStyle(filter == id ? Color.black : .white)
                 .padding(.horizontal, 14).frame(minHeight: 40)
                 .background(RoundedRectangle(cornerRadius: 3).fill(filter == id ? Theme.cyan : Theme.chip))
@@ -141,11 +141,11 @@ struct SessionRow: View {
     var body: some View {
         let s = session.snapshot
         HStack(spacing: 12) {
-            Image(systemName: session.symbol).font(.system(size: 20, weight: .semibold))
+            Image(systemName: session.symbol).font(.system(size: 20, weight: .regular))
                 .foregroundStyle(Theme.lime).frame(width: 44, height: 44)
                 .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.panelRaised))
             VStack(alignment: .leading, spacing: 2) {
-                Text(session.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                Text(session.title).font(.system(size: 16, weight: .regular)).foregroundStyle(Theme.text)
                 Text("\(s.attempts.count) measured · \(session.startedAt.formatted(date: .abbreviated, time: .shortened))")
                     .font(.system(size: 13)).foregroundStyle(Theme.textDim)
             }
@@ -168,7 +168,7 @@ struct SessionDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(session.title.uppercased()).font(.display(36)).foregroundStyle(.white)
+                    Text(session.title.uppercased()).font(.display(36)).foregroundStyle(Theme.text)
                     Text("\(session.startedAt.formatted(date: .complete, time: .shortened)) · \(Fmt.duration(s.duration))")
                         .font(.system(size: 14)).foregroundStyle(Theme.textDim)
                 }
@@ -196,7 +196,7 @@ struct SessionDetailView: View {
                     ForEach(Array(s.attempts.enumerated()), id: \.offset) { i, a in
                         HStack {
                             Text("\(i + 1)").font(.displayBold(18)).foregroundStyle(Theme.textDim).frame(width: 28)
-                            Text(TechniqueCatalog.spec(a.kind).name).font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
+                            Text(TechniqueCatalog.spec(a.kind).name).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text)
                             Text(detail(a)).font(.system(size: 14)).foregroundStyle(Theme.textDim)
                             Spacer()
                             Text("\(a.score)").font(.displayBold(22)).foregroundStyle(Theme.scoreColor(a.score))
@@ -209,7 +209,7 @@ struct SessionDetailView: View {
                     ForEach(s.faultCounts.sorted { $0.value > $1.value }, id: \.key) { f in
                         HStack {
                             Rectangle().fill(Theme.pink).frame(width: 11, height: 11)
-                            Text(f.key).font(.system(size: 15)).foregroundStyle(.white)
+                            Text(f.key).font(.system(size: 15)).foregroundStyle(Theme.text)
                             Spacer()
                             Text("\(f.value)×").font(.displayBold(18)).foregroundStyle(Theme.pink)
                         }
@@ -219,15 +219,15 @@ struct SessionDetailView: View {
                 if !session.coachRecap.isEmpty {
                     Card {
                         VStack(alignment: .leading, spacing: 6) {
-                            Label("Hope's recap", systemImage: "waveform").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.lime)
-                            Text(session.coachRecap).font(.system(size: 15)).foregroundStyle(.white)
+                            Label("Hope's recap", systemImage: "waveform").font(.system(size: 15, weight: .regular)).foregroundStyle(Theme.lime)
+                            Text(session.coachRecap).font(.system(size: 15)).foregroundStyle(Theme.text)
                         }
                     }
                 }
             }
             .padding(16)
         }
-        .background(Theme.bg.ignoresSafeArea())
+        .background(LuxeBackground())
         .navigationBarTitleDisplayMode(.inline)
     }
 

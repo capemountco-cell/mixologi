@@ -81,7 +81,7 @@ struct SessionView: View {
                 Spacer(minLength: 4)
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text("\(model.scoreNow)").font(.display(48)).foregroundStyle(Theme.text).contentTransition(.numericText())
-                    Text("/100").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.cyan)
+                    Text("/100").font(.system(size: 14, weight: .regular)).foregroundStyle(Theme.cyan)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Last score \(model.scoreNow) out of 100")
@@ -97,9 +97,9 @@ struct SessionView: View {
             HStack(spacing: 8) {
                 if let r = model.recipe, model.stage == .active, model.currentStep?.measured == true {
                     Button { model.completeStep() } label: {
-                        Text("Skip step").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.textDim)
+                        Text("Skip step").font(.system(size: 15, weight: .regular)).foregroundStyle(Theme.textDim)
                             .padding(.horizontal, 14).frame(minHeight: 44)
-                            .background(Capsule().fill(Theme.panel.opacity(0.85)))
+                            .background(Capsule().fill(Theme.hud))
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Moves on to the next step of the \(r.name)")
@@ -115,7 +115,7 @@ struct SessionView: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: Theme.sheetRadius).fill(Theme.panel.opacity(0.88)))
+        .background(RoundedRectangle(cornerRadius: Theme.sheetRadius).fill(Theme.hud))
     }
 
     private var cardFocus: Int {
@@ -145,22 +145,22 @@ struct SessionView: View {
 
     private var positioningHint: some View {
         VStack(spacing: 10) {
-            Image(systemName: spec.symbol).font(.system(size: 50, weight: .bold)).foregroundStyle(Theme.lime)
-            Text("Set up your station").font(.display(30)).foregroundStyle(.white)
+            Image(systemName: spec.symbol).font(.system(size: 50, weight: .regular)).foregroundStyle(Theme.lime)
+            Text("Set up your station").font(.display(30)).foregroundStyle(Theme.text)
             Text(spec.cameraHint).font(.system(size: 16, weight: .medium)).foregroundStyle(.white.opacity(0.85))
                 .multilineTextAlignment(.center)
             Text("Prop the phone up at chest height. Hope starts as soon as she can see your shoulders and hands.")
                 .font(.system(size: 14)).foregroundStyle(Theme.textDim).multilineTextAlignment(.center)
         }
         .padding(20)
-        .background(RoundedRectangle(cornerRadius: Theme.sheetRadius).fill(Theme.panel.opacity(0.85)))
+        .background(RoundedRectangle(cornerRadius: Theme.sheetRadius).fill(Theme.hud))
         .padding(.horizontal, 20)
     }
 
     private func milestoneBanner(_ text: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "trophy.fill")
-            Text(text).font(.system(size: 16, weight: .bold))
+            Text(text).font(.system(size: 16, weight: .regular))
         }
         .foregroundStyle(.black)
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -177,7 +177,7 @@ struct SessionView: View {
     private func actionPanel(_ step: RecipeStep) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Step \(model.stepIndex + 1)", trailing: "tap when done")
-            Text(step.text).font(.display(34)).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+            Text(step.text).font(.display(34)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
             if let r = model.recipe, model.stepIndex == r.steps.count - 1 {
                 Text("Garnish: \(r.garnish)").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.textDim)
             }
@@ -185,7 +185,7 @@ struct SessionView: View {
             cueBanner
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: Theme.sheetRadius).fill(Theme.panel.opacity(0.9)))
+        .background(RoundedRectangle(cornerRadius: Theme.sheetRadius).fill(Theme.hud))
         .padding(.bottom, 4)
     }
 
@@ -198,11 +198,11 @@ struct SessionView: View {
                 if model.attempts.last != nil { attemptNumbers }
             }
             HStack(alignment: .lastTextBaseline, spacing: 6) {
-                Text(bigValue).font(.display(64)).foregroundStyle(.white).monospacedDigit().contentTransition(.numericText())
+                Text(bigValue).font(.display(64)).foregroundStyle(Theme.text).monospacedDigit().contentTransition(.numericText())
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(spec.bigReadoutLabel).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.textDim)
-                    Text(motionLabel).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.cyan)
+                    Text(motionLabel).font(.system(size: 16, weight: .regular)).foregroundStyle(Theme.cyan)
                 }
             }
             liveList
@@ -210,7 +210,7 @@ struct SessionView: View {
             cueBanner
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: Theme.sheetRadius).fill(Theme.panel.opacity(0.88)))
+        .background(RoundedRectangle(cornerRadius: Theme.sheetRadius).fill(Theme.hud))
         .padding(.bottom, 4)
     }
 
@@ -240,7 +240,7 @@ struct SessionView: View {
                     HStack(spacing: 6) {
                         if i < 2 { NumberBadge(n: i + 1, size: 18) }
                         else { Circle().fill(Theme.tint(row.tint)).frame(width: 8, height: 8).frame(width: 18) }
-                        Text(row.label).font(.system(size: 14, weight: .medium)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.75)
+                        Text(row.label).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.75)
                         Spacer(minLength: 2)
                         Text(model.snapshot.live[row.metric].map { row.metric.format($0) } ?? "–")
                             .font(.displayBold(20)).foregroundStyle(failingMetrics.contains(row.metric) ? Theme.pink : Theme.tint(row.tint))
@@ -316,7 +316,7 @@ struct SessionView: View {
                     Text(c.label).font(.system(size: 14, weight: .medium)).foregroundStyle(r == nil ? Theme.textDim : .white)
                     Spacer()
                     Text(r.map { c.metric.format($0.value) } ?? "waiting")
-                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(r == nil ? Theme.textDim : (r!.passed ? Theme.tint(c.tint) : Theme.pink))
+                        .font(.system(size: 14, weight: .regular)).foregroundStyle(r == nil ? Theme.textDim : (r!.passed ? Theme.tint(c.tint) : Theme.pink))
                 }
                 .frame(minHeight: 22)
             }
@@ -328,7 +328,7 @@ struct SessionView: View {
             Image(systemName: model.voice.isSpeaking ? "waveform" : (model.cueIsGood ? "checkmark" : "exclamationmark.triangle.fill"))
                 .symbolEffect(.variableColor.iterative, isActive: model.voice.isSpeaking)
             Text(model.voice.isSpeaking && !model.voice.caption.isEmpty ? model.voice.caption : (model.cue.isEmpty ? "Hope is watching" : model.cue))
-                .font(.system(size: 16, weight: .bold)).lineLimit(2).minimumScaleFactor(0.8)
+                .font(.system(size: 16, weight: .regular)).lineLimit(2).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
         }
         .foregroundStyle(.black)
@@ -341,7 +341,7 @@ struct SessionView: View {
     private var permissionView: some View {
         VStack(spacing: 16) {
             Image(systemName: "camera.fill").font(.system(size: 44)).foregroundStyle(Theme.lime)
-            Text("Camera access needed").font(.display(30)).foregroundStyle(.white)
+            Text("Camera access needed").font(.display(30)).foregroundStyle(Theme.text)
             Text("Mixology watches your hands and arms on the device to coach your pours, shakes and stirs. Video never leaves your phone.")
                 .font(.system(size: 16)).foregroundStyle(Theme.textDim).multilineTextAlignment(.center)
             PrimaryButton(title: "Open Settings", symbol: "gear") {

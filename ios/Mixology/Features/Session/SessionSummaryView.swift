@@ -12,7 +12,7 @@ struct SessionSummaryView: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.recipe == nil ? "ROUND COMPLETE" : (model.recipeComplete ? "DRINK SERVED" : "BUILD STOPPED"))
-                        .font(.display(36)).foregroundStyle(.white)
+                        .font(.display(36)).foregroundStyle(Theme.text)
                     Text("\(model.headerTitle) · \(model.attempts.count) measured · \(Fmt.duration(model.elapsed))")
                         .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.textDim)
                 }
@@ -21,7 +21,7 @@ struct SessionSummaryView: View {
                     ZStack {
                         ScoreRing(progress: Double(model.averageScore) / 100, color: Theme.scoreColor(model.averageScore), lineWidth: 12)
                         VStack(spacing: 0) {
-                            Text("\(model.averageScore)").font(.display(52)).foregroundStyle(.white)
+                            Text("\(model.averageScore)").font(.display(52)).foregroundStyle(Theme.text)
                             Text("avg score").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textDim)
                         }
                     }
@@ -38,7 +38,7 @@ struct SessionSummaryView: View {
                             SectionHeader(title: "Pours", trailing: "vs target")
                             ForEach(Array(pourRows.enumerated()), id: \.offset) { _, row in
                                 HStack {
-                                    Text(row.0).font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
+                                    Text(row.0).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text)
                                     Spacer()
                                     Text(row.1).font(.displayBold(20)).foregroundStyle(row.2 ? Theme.lime : Theme.pink)
                                 }
@@ -52,14 +52,14 @@ struct SessionSummaryView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
                             Image(systemName: "waveform").foregroundStyle(Theme.lime)
-                            Text("Hope's recap").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                            Text("Hope's recap").font(.system(size: 15, weight: .regular)).foregroundStyle(Theme.text)
                         }
                         if model.recap.isEmpty && model.settings.aiCoach && !model.attempts.isEmpty {
                             HStack(spacing: 8) { ProgressView().tint(Theme.lime); Text("Hope is reviewing your work…").foregroundStyle(Theme.textDim) }
                                 .font(.system(size: 15))
                         } else {
                             Text(model.recap.isEmpty ? model.localRecap() : model.recap)
-                                .font(.system(size: 16)).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                                .font(.system(size: 16)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
@@ -83,7 +83,7 @@ struct SessionSummaryView: View {
                     ForEach(Array(faults), id: \.key) { f in
                         HStack {
                             Rectangle().fill(Theme.pink).frame(width: 11, height: 11)
-                            Text(f.key).font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
+                            Text(f.key).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text)
                             Spacer()
                             Text("\(f.value)×").font(.displayBold(20)).foregroundStyle(Theme.pink)
                         }
@@ -96,10 +96,10 @@ struct SessionSummaryView: View {
                     SectionHeader(title: "Unlocked")
                     ForEach(newBadges) { a in
                         HStack(spacing: 12) {
-                            Image(systemName: a.symbol).font(.system(size: 22, weight: .bold)).foregroundStyle(.black)
+                            Image(systemName: a.symbol).font(.system(size: 22, weight: .regular)).foregroundStyle(.black)
                                 .frame(width: 44, height: 44).background(Circle().fill(Theme.amber))
                             VStack(alignment: .leading) {
-                                Text(a.title).font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                                Text(a.title).font(.system(size: 16, weight: .regular)).foregroundStyle(Theme.text)
                                 Text(a.detail).font(.system(size: 14)).foregroundStyle(Theme.textDim)
                             }
                         }
@@ -110,7 +110,7 @@ struct SessionSummaryView: View {
             }
             .padding(20)
         }
-        .background(Theme.bg.opacity(0.96).ignoresSafeArea())
+        .background(LuxeBackground())
     }
 
     private var pourErrors: [Double] { model.attempts.compactMap { $0.values[.pourError] } }

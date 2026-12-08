@@ -128,12 +128,12 @@ struct TiltGauge: View {
             Circle().trim(from: 0.5, to: 0.5 + 0.5 * min(1, max(0.005, tilt / 180)))
                 .stroke(tilt >= 50 ? Theme.lime : Theme.cyan, style: StrokeStyle(lineWidth: 8, lineCap: .round))
             VStack(spacing: -2) {
-                Text("\(Int(tilt.rounded()))°").font(.displayBold(24)).foregroundStyle(.white).monospacedDigit()
-                Text(tilt >= 50 ? "pouring" : tilt >= 20 ? "tipping" : "level").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.textDim)
+                Text("\(Int(tilt.rounded()))°").font(.displayBold(24)).foregroundStyle(Theme.text).monospacedDigit()
+                Text(tilt >= 50 ? "pouring" : tilt >= 20 ? "tipping" : "level").font(.system(size: 11, weight: .regular)).foregroundStyle(Theme.textDim)
             }
             .offset(y: 4)
         }
         .padding(6)
-        .background(Circle().fill(Theme.panel.opacity(0.75)))
+        .background(Circle().fill(Theme.hud))
     }
 }

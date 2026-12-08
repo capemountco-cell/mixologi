@@ -76,7 +76,7 @@ struct ProfileView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Theme.bg.ignoresSafeArea())
+            .background(LuxeBackground())
             .navigationTitle("Profile")
             .confirmationDialog("Erase \(sessions.count) sessions?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Erase", role: .destructive) {
@@ -120,7 +120,7 @@ struct FlowCalibrationView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Hold the button while you pour water into a jigger, and let go the moment it's full.")
-                .font(.system(size: 16)).foregroundStyle(.white)
+                .font(.system(size: 16)).foregroundStyle(Theme.text)
             Picker("Jigger size", selection: $jigger) {
                 Text("15 ml").tag(15.0); Text("25 ml").tag(25.0); Text("30 ml").tag(30.0); Text("45 ml").tag(45.0); Text("60 ml").tag(60.0)
             }
@@ -143,7 +143,7 @@ struct FlowCalibrationView: View {
                 HStack {
                     Text("Measured").foregroundStyle(Theme.textDim)
                     Spacer()
-                    Text("\(Fmt.one(measured)) ml/s").font(.display(30)).foregroundStyle(.white)
+                    Text("\(Fmt.one(measured)) ml/s").font(.display(30)).foregroundStyle(Theme.text)
                 }
                 PrimaryButton(title: "Use \(Fmt.one(measured)) ml/s", symbol: "checkmark") {
                     flow = (min(40, max(8, measured)) * 2).rounded() / 2
@@ -153,7 +153,7 @@ struct FlowCalibrationView: View {
             Spacer()
         }
         .padding(20)
-        .background(Theme.bg.ignoresSafeArea())
+        .background(LuxeBackground())
         .navigationTitle("Calibrate pourer")
     }
 }

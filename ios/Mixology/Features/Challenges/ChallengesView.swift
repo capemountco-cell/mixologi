@@ -11,7 +11,7 @@ struct ChallengesView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("CHALLENGES").font(.display(40)).foregroundStyle(.white)
+                    Text("CHALLENGES").font(.display(40)).foregroundStyle(Theme.text)
                     weekly
                     daily
                     SectionHeader(title: "Achievements", trailing: "\(stats.unlocked.count)/\(Achievements.all.count)")
@@ -22,7 +22,7 @@ struct ChallengesView: View {
                 }
                 .padding(16)
             }
-            .background(Theme.bg.ignoresSafeArea())
+            .background(LuxeBackground())
             .toolbar(.hidden, for: .navigationBar)
         }
     }
@@ -35,18 +35,18 @@ struct ChallengesView: View {
                 ZStack {
                     ScoreRing(progress: p, color: p >= 1 ? Theme.lime : Theme.lavender, lineWidth: 10)
                     VStack(spacing: 0) {
-                        Text("\(reps)").font(.display(30)).foregroundStyle(.white)
-                        Text("/\(Self.weeklyGoal)").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textDim)
+                        Text("\(reps)").font(.display(30)).foregroundStyle(Theme.text)
+                        Text("/\(Self.weeklyGoal)").font(.system(size: 12, weight: .regular)).foregroundStyle(Theme.textDim)
                     }
                 }
                 .frame(width: 92, height: 92)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("WEEKLY MILESTONE").font(.display(22)).foregroundStyle(.white)
+                    Text("WEEKLY MILESTONE").font(.display(22)).foregroundStyle(Theme.text)
                     Text(p >= 1 ? "Milestone hit. Keep the streak alive!" : "\(Self.weeklyGoal - reps) measured attempts to this week's milestone.")
                         .font(.system(size: 14)).foregroundStyle(Theme.textDim)
                     HStack(spacing: 4) {
                         Image(systemName: "flame.fill").foregroundStyle(Theme.amber)
-                        Text("\(stats.streak)-day streak").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.amber)
+                        Text("\(stats.streak)-day streak").font(.system(size: 14, weight: .regular)).foregroundStyle(Theme.amber)
                     }
                 }
                 Spacer()
@@ -60,7 +60,7 @@ struct ChallengesView: View {
         return Card {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("Today").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                    Text("Today").font(.system(size: 16, weight: .regular)).foregroundStyle(Theme.text)
                     Spacer()
                     Text("New challenges at midnight").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
                 }
@@ -76,11 +76,11 @@ struct AchievementTile: View {
     var body: some View {
         VStack(spacing: 6) {
             Image(systemName: achievement.symbol)
-                .font(.system(size: 24, weight: .bold))
+                .font(.system(size: 24, weight: .regular))
                 .foregroundStyle(unlocked ? Color.black : Theme.textFaint)
                 .frame(width: 54, height: 54)
                 .background(Circle().fill(unlocked ? Theme.amber : Theme.chip))
-            Text(achievement.title).font(.system(size: 13, weight: .bold)).foregroundStyle(unlocked ? .white : Theme.textDim)
+            Text(achievement.title).font(.system(size: 13, weight: .regular)).foregroundStyle(unlocked ? .white : Theme.textDim)
                 .multilineTextAlignment(.center).lineLimit(1).minimumScaleFactor(0.8)
             Text(achievement.detail).font(.system(size: 11)).foregroundStyle(Theme.textFaint)
                 .multilineTextAlignment(.center).lineLimit(2)

@@ -34,14 +34,14 @@ struct OnboardingView: View {
             }
         }
         .padding(24)
-        .background(Theme.bg.ignoresSafeArea())
+        .background(LuxeBackground())
     }
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 14) {
             Wordmark(width: 300).padding(.top, 24)
             Rectangle().fill(Theme.cyan).frame(width: 40, height: 2)
-            Text("A bar coach that watches every pour.").font(.system(size: 28, weight: .semibold, design: .serif)).foregroundStyle(Theme.lime)
+            Text("A bar coach that watches every pour.").font(.system(size: 28, weight: .regular, design: .serif)).foregroundStyle(Theme.lime)
             feature("camera.viewfinder", "Mirrored live view", "See yourself with your arm, hand, bottle tilt and tin travel tracked in real time.")
             feature("waveform", "Hope talks you through it", "Pour numbers, corrections and encouragement out loud, adapted to how you work.")
             feature("trophy.fill", "Score every pour, shake and stir", "Technique scores, recipes, streaks, daily challenges, achievements and levels.")
@@ -50,16 +50,16 @@ struct OnboardingView: View {
 
     private var aboutYou: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("ABOUT YOU").font(.display(44)).foregroundStyle(.white)
+            Text("ABOUT YOU").font(.display(44)).foregroundStyle(Theme.text)
             Text("Your height lets Hope turn camera pixels into real centimetres. Your pouring hand tells her which arm to watch.")
                 .font(.system(size: 16)).foregroundStyle(Theme.textDim)
             TextField("", text: $name, prompt: Text("First name").foregroundStyle(Theme.textFaint))
-                .font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+                .font(.system(size: 20, weight: .regular)).foregroundStyle(Theme.text)
                 .padding(.horizontal, 14).frame(minHeight: 52)
                 .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.panel))
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("Height").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                    Text("Height").font(.system(size: 16, weight: .regular)).foregroundStyle(Theme.text)
                     Spacer()
                     Text("\(Int(heightCm)) cm").font(.displayBold(26)).foregroundStyle(Theme.lime)
                 }
@@ -76,12 +76,12 @@ struct OnboardingView: View {
 
     private var coachPick: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("PICK HOPE'S STYLE").font(.display(44)).foregroundStyle(.white)
+            Text("PICK HOPE'S STYLE").font(.display(44)).foregroundStyle(Theme.text)
             ForEach(CoachStyle.allCases) { s in
                 Button { style = s.rawValue } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(s.title).font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
+                            Text(s.title).font(.system(size: 18, weight: .regular)).foregroundStyle(Theme.text)
                             Text(blurb(s)).font(.system(size: 14)).foregroundStyle(Theme.textDim)
                         }
                         Spacer()
@@ -109,10 +109,10 @@ struct OnboardingView: View {
 
     private func feature(_ symbol: String, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(.black)
+            Image(systemName: symbol).font(.system(size: 22, weight: .regular)).foregroundStyle(.black)
                 .frame(width: 44, height: 44).background(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.lime))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                Text(title).font(.system(size: 17, weight: .regular)).foregroundStyle(Theme.text)
                 Text(detail).font(.system(size: 15)).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
             }
         }
