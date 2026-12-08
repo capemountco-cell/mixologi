@@ -1,0 +1,5 @@
+*.xcodeproj
+Mixology/Info.plist
+build/
+DerivedData/
+*.ipa
