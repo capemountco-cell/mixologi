@@ -103,8 +103,6 @@ struct SessionView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Moves on to the next step of the \(r.name)")
-                } else {
-                    Wordmark(width: 112).opacity(0.9)
                 }
                 Spacer()
                 IconButton(symbol: model.voice.enabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
