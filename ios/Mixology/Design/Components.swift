@@ -71,7 +71,7 @@ struct RepCard: View {
                     Text(score.map(String.init) ?? "–").font(.display(34)).foregroundStyle(Theme.text)
                         .contentTransition(.numericText())
                 } else {
-                    Image(systemName: done ? "checkmark.circle.fill" : "hand.tap").font(.system(size: 20, weight: .light))
+                    Image(systemName: done ? "checkmark.circle.fill" : "hand.tap").font(.brand(20, .light))
                         .foregroundStyle(done ? Theme.lime : Theme.textDim).frame(height: 40)
                 }
             }

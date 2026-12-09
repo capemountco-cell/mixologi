@@ -371,7 +371,7 @@ final class SessionViewModel {
             if isEnd { self.recap = text }
             guard self.coach.shouldPlayAI(requestedAt: requested, now: self.now, isSessionEnd: isEnd) else { return }
             if !isEnd { self.setCue(text, good: true) }
-            if let audio = reply.audioData { self.voice.play(audio: audio, text: text, priority: isEnd ? 3 : 2) }
+            if let audio = reply.audioData { self.voice.play(audio: audio, text: text, words: reply.words, priority: isEnd ? 3 : 2) }
             else { self.voice.say(text, priority: 2) }
         }
     }

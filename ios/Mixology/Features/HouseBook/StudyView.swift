@@ -25,6 +25,7 @@ struct StudyView: View {
     @State private var wrongTap: String?
     @State private var results: [(HouseDrink, Bool)] = []
     @State private var seed = UInt64.random(in: 1...UInt64.max / 2)
+    @State private var talking: HopeTalkRequest?
 
     enum Phase { case recall, reveal, question, order, done }
 
@@ -51,6 +52,7 @@ struct StudyView: View {
         }
         .background(LuxeBackground())
         .onAppear { start() }
+        .fullScreenCover(item: $talking, onDismiss: { phase = .reveal }) { r in TalkToHopeView(request: r) }
         .onDisappear { voice.stop() }
     }
 
@@ -81,7 +83,12 @@ struct StudyView: View {
             Text("Say the full spec out loud: every ingredient and amount, the glass, the ice, how it's built and the garnish. Then check yourself.")
                 .font(.system(size: 15, weight: .light)).foregroundStyle(Theme.textDim)
                 .fixedSize(horizontal: false, vertical: true)
-            PrimaryButton(title: "Reveal the spec", symbol: "eye") { phase = .reveal }
+            PrimaryButton(title: "Say it to Hope", symbol: "waveform") { voice.stop(); talking = .recite(drink) }
+            Button { phase = .reveal } label: {
+                Text("Reveal the spec").font(.caps(12)).tracking(2.6).textCase(.uppercase)
+                    .foregroundStyle(Theme.textDim).frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -123,7 +130,7 @@ struct StudyView: View {
             HStack(spacing: 14) {
                 DrinkThumb(drink: drink, size: 64)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(drink.name).font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text)
+                    Text(drink.name).font(.brand(18, .medium)).foregroundStyle(Theme.text)
                     Text(drink.style).font(.system(size: 13)).foregroundStyle(Theme.textDim).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -157,7 +164,7 @@ struct StudyView: View {
                 .frame(height: 3)
             }
 
-            Text(q.prompt).font(.system(size: 22, weight: .light)).foregroundStyle(Theme.text)
+            Text(q.prompt).font(.brand(22, .light)).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 10) {
                 ForEach(Array(q.choices.enumerated()), id: \.offset) { n, c in
@@ -187,7 +194,7 @@ struct StudyView: View {
     private var order: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Build order").capsLabel(Theme.gold)
-            Text("Tap the steps for \(drink.name) in order.").font(.system(size: 22, weight: .light)).foregroundStyle(Theme.text)
+            Text("Tap the steps for \(drink.name) in order.").font(.brand(22, .light)).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(placed.enumerated()), id: \.offset) { n, s in
@@ -232,7 +239,7 @@ struct StudyView: View {
                     .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.panel))
                 }
             }
-            Text("\(store.memorised) of \(HouseBook.drinks.count) memorised").capsLabel(Theme.textDim)
+            Text("\(store.memorised) of \(TeamStore.shared.drinks.count) memorised").capsLabel(Theme.textDim)
             PrimaryButton(title: "Done", symbol: "checkmark") { dismiss() }
         }
     }
@@ -307,7 +314,7 @@ struct StudyView: View {
     }
 
     private func startQuestions() {
-        questions = QuizMaker.questions(for: drink, count: mode == .full ? 3 : 2, seed: seed &+ UInt64(index))
+        questions = QuizMaker.questions(for: drink, book: TeamStore.shared.drinks, count: mode == .full ? 3 : 2, seed: seed &+ UInt64(index))
         qIndex = 0
         chosen = nil
         if questions.isEmpty { startOrder() } else { phase = .question }

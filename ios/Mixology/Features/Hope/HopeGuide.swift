@@ -103,8 +103,8 @@ struct HopeBar: View {
     var body: some View {
         HStack(spacing: 10) {
             HopeOrb(live: voice.isSpeaking && !voice.isPaused, size: 36)
-            Text(caption)
-                .font(.system(size: 13, weight: .light)).foregroundStyle(Color(hex: 0xCFCAC1))
+            KaraokeText(text: caption, voice: voice, color: Color(hex: 0xCFCAC1))
+                .font(.system(size: 13, weight: .light))
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -132,7 +132,7 @@ struct HopeDock: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 12) {
                         HopeOrb(live: voice.isSpeaking && !voice.isPaused, size: 40)
-                        Text(line).font(.system(size: 15, weight: .light)).foregroundStyle(Theme.text)
+                        KaraokeText(text: line, voice: voice).font(.system(size: 15, weight: .light))
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
@@ -168,5 +168,42 @@ struct HopeDock: View {
         voice.stop()
         UserDefaults.standard.set(true, forKey: "hope.heard." + id)
         withAnimation(.easeIn(duration: 0.25)) { visible = false }
+    }
+}
+
+/// Captions that light up word by word as Hope says them. Words she hasn't reached yet sit dimmed;
+/// when she isn't saying this text, it shows in full.
+struct KaraokeText: View {
+    let text: String
+    let voice: CoachVoice
+    var color: Color = Theme.text
+
+    var body: some View {
+        Text(attributed)
+            .accessibilityLabel(text)
+    }
+
+    private var lit: Int? {
+        guard voice.isSpeaking, !voice.caption.isEmpty else { return nil }
+        let mine = CaptionTiming.words(text).count
+        let all = CaptionTiming.words(voice.caption).count
+        // The text may be the tail of a longer line (the Hope bar shows only the part under the heading).
+        guard voice.caption == text || voice.caption.hasSuffix(text) else { return nil }
+        return min(mine, max(0, voice.spokenWords - (all - mine)))
+    }
+
+    private var attributed: AttributedString {
+        guard let lit else {
+            var a = AttributedString(text)
+            a.foregroundColor = color
+            return a
+        }
+        var out = AttributedString()
+        for (i, w) in CaptionTiming.words(text).enumerated() {
+            var piece = AttributedString(i == 0 ? w : " " + w)
+            piece.foregroundColor = i < lit ? color : color.opacity(0.38)
+            out.append(piece)
+        }
+        return out
     }
 }

@@ -9,10 +9,16 @@ struct MixologyAPI {
     var session: URLSession = .shared
     var deviceID: String = DeviceIdentity.id
 
+    struct WordTime: Codable, Equatable {
+        var w: String
+        var s: Double
+    }
+
     struct SpeechReply: Decodable {
         var text: String?
         var focus: String?
         var audio_mp3: String?
+        var words: [WordTime]?
         var voice_error: String?
         var error: String?
         var audioData: Data? { audio_mp3.flatMap { Data(base64Encoded: $0) } }
@@ -98,6 +104,11 @@ struct MixologyAPI {
             throw APIError.server("That recipe didn't come back in a shape I can coach. Try rephrasing.")
         }
         return recipe
+    }
+
+    /// Any action that answers JSON, decoded as `T`. Server errors come back as readable messages.
+    func call<T: Decodable>(_ action: String, _ body: [String: Any] = [:], as type: T.Type, timeout: TimeInterval = 12) async throws -> T {
+        try await send(makeRequest(action: action, body: body, timeout: timeout), as: T.self)
     }
 
     func listSessions() async throws -> [RemoteSession] {

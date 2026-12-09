@@ -143,7 +143,7 @@ struct SessionView: View {
 
     private var positioningHint: some View {
         VStack(spacing: 10) {
-            Image(systemName: spec.symbol).font(.system(size: 50, weight: .regular)).foregroundStyle(Theme.lime)
+            Image(systemName: spec.symbol).font(.brand(50, .regular)).foregroundStyle(Theme.lime)
             Text("Set up your station").font(.display(30)).foregroundStyle(Theme.text)
             Text(spec.cameraHint).font(.system(size: 16, weight: .medium)).foregroundStyle(.white.opacity(0.85))
                 .multilineTextAlignment(.center)
@@ -325,8 +325,14 @@ struct SessionView: View {
         HStack(spacing: 8) {
             Image(systemName: model.voice.isSpeaking ? "waveform" : (model.cueIsGood ? "checkmark" : "exclamationmark.triangle.fill"))
                 .symbolEffect(.variableColor.iterative, isActive: model.voice.isSpeaking)
-            Text(model.voice.isSpeaking && !model.voice.caption.isEmpty ? model.voice.caption : (model.cue.isEmpty ? "Hope is watching" : model.cue))
-                .font(.system(size: 16, weight: .regular)).lineLimit(2).minimumScaleFactor(0.8)
+            Group {
+                if model.voice.isSpeaking && !model.voice.caption.isEmpty {
+                    KaraokeText(text: model.voice.caption, voice: model.voice, color: .black)
+                } else {
+                    Text(model.cue.isEmpty ? "Hope is watching" : model.cue)
+                }
+            }
+            .font(.system(size: 16, weight: .regular)).lineLimit(2).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
         }
         .foregroundStyle(.black)
@@ -338,7 +344,7 @@ struct SessionView: View {
 
     private var permissionView: some View {
         VStack(spacing: 16) {
-            Image(systemName: "camera.fill").font(.system(size: 44)).foregroundStyle(Theme.lime)
+            Image(systemName: "camera.fill").font(.brand(44)).foregroundStyle(Theme.lime)
             Text("Camera access needed").font(.display(30)).foregroundStyle(Theme.text)
             Text("Mixology watches your hands and arms on the device to coach your pours, shakes and stirs. Video never leaves your phone.")
                 .font(.system(size: 16)).foregroundStyle(Theme.textDim).multilineTextAlignment(.center)

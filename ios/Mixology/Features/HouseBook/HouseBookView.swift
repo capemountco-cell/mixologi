@@ -25,7 +25,7 @@ final class MemoryStore {
         if let data = try? JSONEncoder().encode(deck) { UserDefaults.standard.set(data, forKey: Self.key) }
     }
 
-    var ids: [String] { HouseBook.drinks.map(\.id) }
+    var ids: [String] { HouseBook.drinks.map(\.id) }  // ids never change with team edits
     var memorised: Int { deck.memorisedCount(ids) }
     var due: [String] { deck.due(ids, limit: 5) }
 }
@@ -38,17 +38,23 @@ struct StudyRequest: Identifiable {
 
 struct HouseBookView: View {
     @State private var store = MemoryStore.shared
+    @State private var team = TeamStore.shared
     @State private var picked: HouseDrink?
     @State private var study: StudyRequest?
+    @State private var showTeam = false
+    @State private var talking: HopeTalkRequest?
 
-    private var singles: [HouseDrink] { HouseBook.drinks.filter { $0.flight == nil } }
-    private var flight: [HouseDrink] { HouseBook.drinks.filter { $0.flight != nil } }
+    /// The book as the team has it: printed specs with the latest team changes applied.
+    private var drinks: [HouseDrink] { team.drinks }
+    private var singles: [HouseDrink] { drinks.filter { $0.flight == nil } }
+    private var flight: [HouseDrink] { drinks.filter { $0.flight != nil } }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
+                    if let c = team.unseen.first { changedCard(c) }
                     progressCard
                     SectionHeader(title: "Cocktails", trailing: "\(singles.count)")
                     VStack(spacing: 10) {
@@ -74,20 +80,59 @@ struct HouseBookView: View {
             .sheet(item: $picked) { d in
                 HouseDrinkDetail(drink: d) { study = StudyRequest(drinks: [d], mode: .full) }
             }
+            .sheet(isPresented: $showTeam) { TeamView() }
+            .fullScreenCover(item: $talking) { r in TalkToHopeView(request: r) }
             .fullScreenCover(item: $study) { r in StudyView(drinks: r.drinks, mode: r.mode) }
         }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(HouseBook.title.uppercased()).font(.display(40)).tracking(2).foregroundStyle(Theme.text)
-            Text(HouseBook.subtitle).capsLabel(Theme.gold, size: 12)
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(HouseBook.title.uppercased()).font(.display(40)).tracking(2).foregroundStyle(Theme.text)
+                    .minimumScaleFactor(0.7).lineLimit(1)
+                Text(HouseBook.subtitle).capsLabel(Theme.gold, size: 12)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 8) {
+                IconButton(symbol: "waveform", label: "Talk to Hope") { talking = .quiz }
+                IconButton(symbol: "person.2", label: team.unseen.isEmpty ? "Team" : "Team, \(team.unseen.count) new changes") { showTeam = true }
+                    .overlay(alignment: .topTrailing) {
+                        if !team.unseen.isEmpty {
+                            Text("\(team.unseen.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(.black)
+                                .frame(minWidth: 16, minHeight: 16).background(Circle().fill(Theme.gold))
+                                .offset(x: 3, y: -3)
+                                .accessibilityHidden(true)
+                        }
+                    }
+            }
         }
         .padding(.top, 8)
     }
 
+    /// A team change this bartender hasn't opened yet.
+    private func changedCard(_ c: TeamChange) -> some View {
+        Button { showTeam = true } label: {
+            HStack(alignment: .top, spacing: 12) {
+                if let d = HouseBook.drink(c.drink_id) { DrinkThumb(drink: d, size: 52) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("What changed · \(c.author_name)").capsLabel(Theme.gold, size: 10)
+                    Text("\(c.drink_name) changed").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text)
+                    Text(c.summary).font(.system(size: 13)).foregroundStyle(Theme.textDim).lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textFaint)
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.panelRaised))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.gold.opacity(0.34)))
+        }
+        .buttonStyle(.plain)
+    }
+
     private var progressCard: some View {
-        let total = HouseBook.drinks.count
+        let total = drinks.count
         let due = store.due
         return Card {
             VStack(alignment: .leading, spacing: 18) {
@@ -109,11 +154,11 @@ struct HouseBookView: View {
                     }
                 }
                 PrimaryButton(title: due.isEmpty ? "Study all" : "Study now", symbol: "brain.head.profile") {
-                    let ids = due.isEmpty ? Array(HouseBook.drinks.shuffled().prefix(5)).map(\.id) : due
-                    study = StudyRequest(drinks: ids.compactMap(HouseBook.drink), mode: .full)
+                    let ids = due.isEmpty ? Array(drinks.shuffled().prefix(5)).map(\.id) : due
+                    study = StudyRequest(drinks: ids.compactMap(team.drink), mode: .full)
                 }
                 Button {
-                    study = StudyRequest(drinks: Array(HouseBook.drinks.shuffled().prefix(6)), mode: .quiz)
+                    study = StudyRequest(drinks: Array(drinks.shuffled().prefix(6)), mode: .quiz)
                 } label: {
                     Text("Quick quiz").font(.caps(12)).tracking(2.6).textCase(.uppercase)
                         .foregroundStyle(Theme.textDim).frame(maxWidth: .infinity, minHeight: 44)
@@ -203,6 +248,7 @@ struct HouseDrinkDetail: View {
     @State private var voice = CoachVoice()
     @State private var session: SessionViewModel?
     @State private var store = MemoryStore.shared
+    @State private var talking: HopeTalkRequest?
 
     var body: some View {
         ScrollView {
@@ -226,6 +272,8 @@ struct HouseDrinkDetail: View {
                         } label: { pill("Test me", "brain.head.profile") }
                         .buttonStyle(.plain)
                     }
+                    Button { voice.stop(); talking = .recite(drink) } label: { pill("Say it to Hope", "waveform") }
+                        .buttonStyle(.plain)
 
                     SectionHeader(title: "Spec", trailing: drink.style)
                     VStack(spacing: 0) {
@@ -285,6 +333,7 @@ struct HouseDrinkDetail: View {
         .presentationDragIndicator(.visible)
         .onDisappear { voice.stop() }
         .fullScreenCover(item: $session) { m in SessionView(model: m) }
+        .fullScreenCover(item: $talking) { r in TalkToHopeView(request: r) }
     }
 
     private var hero: some View {

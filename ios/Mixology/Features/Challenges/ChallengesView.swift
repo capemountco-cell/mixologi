@@ -76,7 +76,7 @@ struct AchievementTile: View {
     var body: some View {
         VStack(spacing: 6) {
             Image(systemName: achievement.symbol)
-                .font(.system(size: 24, weight: .regular))
+                .font(.brand(24, .regular))
                 .foregroundStyle(unlocked ? Color.black : Theme.textFaint)
                 .frame(width: 54, height: 54)
                 .background(Circle().fill(unlocked ? Theme.amber : Theme.chip))

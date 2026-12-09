@@ -96,7 +96,7 @@ struct SessionSummaryView: View {
                     SectionHeader(title: "Unlocked")
                     ForEach(newBadges) { a in
                         HStack(spacing: 12) {
-                            Image(systemName: a.symbol).font(.system(size: 22, weight: .regular)).foregroundStyle(.black)
+                            Image(systemName: a.symbol).font(.brand(22, .regular)).foregroundStyle(.black)
                                 .frame(width: 44, height: 44).background(Circle().fill(Theme.amber))
                             VStack(alignment: .leading) {
                                 Text(a.title).font(.system(size: 16, weight: .regular)).foregroundStyle(Theme.text)

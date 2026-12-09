@@ -141,7 +141,7 @@ struct SessionRow: View {
     var body: some View {
         let s = session.snapshot
         HStack(spacing: 12) {
-            Image(systemName: session.symbol).font(.system(size: 20, weight: .regular))
+            Image(systemName: session.symbol).font(.brand(20, .regular))
                 .foregroundStyle(Theme.lime).frame(width: 44, height: 44)
                 .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.panelRaised))
             VStack(alignment: .leading, spacing: 2) {

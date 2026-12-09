@@ -62,12 +62,25 @@ struct LuxeBackground: View {
 }
 
 extension Font {
-    /// Thin, airy display face for titles and big numbers.
-    static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .thin) }
-    static func displayBold(_ size: CGFloat) -> Font { .system(size: size, weight: .light) }
+    /// Montserrat, bundled under Resources/Fonts (SIL Open Font License). Used for titles, numbers and caps labels;
+    /// smaller body text stays on the system face for legibility.
+    static func brand(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        let name: String
+        switch weight {
+        case .ultraLight, .thin, .light: name = "Montserrat-Light"
+        case .medium: name = "Montserrat-Medium"
+        case .semibold, .bold, .heavy, .black: name = "Montserrat-SemiBold"
+        default: name = "Montserrat-Regular"
+        }
+        return .custom(name, fixedSize: size)
+    }
+
+    /// Light display face for titles and big numbers.
+    static func display(_ size: CGFloat) -> Font { brand(size, .light) }
+    static func displayBold(_ size: CGFloat) -> Font { brand(size, .regular) }
     static func label(_ size: CGFloat = 15) -> Font { .system(size: size, weight: .regular) }
     /// Small letter-spaced caps label (pair with `.tracking(2.4)` and uppercase text).
-    static func caps(_ size: CGFloat = 11) -> Font { .system(size: size, weight: .medium) }
+    static func caps(_ size: CGFloat = 11) -> Font { brand(size, .semibold) }
 }
 
 extension View {

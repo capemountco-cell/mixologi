@@ -1,8 +1,10 @@
 import SwiftUI
+import UserNotifications
 import SwiftData
 
 @main
 struct MixologyApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     let container: ModelContainer = {
         do { return try ModelContainer(for: BarSession.self, SavedRecipe.self) }
         catch {
@@ -44,6 +46,27 @@ struct MixologyApp: App {
                 .tint(Theme.lime)
         }
         .modelContainer(container)
+        // iOS wakes the app now and then to check the team feed; new changes become notifications.
+        .backgroundTask(.appRefresh(TeamStore.refreshTaskID)) {
+            await TeamStore.shared.backgroundRefresh()
+        }
+    }
+}
+
+/// Opens the right recipe change when a team notification is tapped.
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let id = response.notification.request.content.userInfo["change_id"] as? String else { return }
+        await TeamStore.shared.open(changeID: id)
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
     }
 }
 
@@ -51,6 +74,8 @@ struct RootView: View {
     @AppStorage(SettingsKey.onboarded) private var onboarded = false
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var phase
+    @State private var team = TeamStore.shared
+    @State private var showTeam = false
 
     var body: some View {
         Group {
@@ -67,7 +92,34 @@ struct RootView: View {
             }
         }
         .onChange(of: phase) { _, p in
-            if p == .active { Task { await CloudSync.pushPending(context) } }
+            if p == .active {
+                Task { await CloudSync.pushPending(context) }
+                Task { if team.team != nil { await team.refresh() } }
+            }
+            if p == .background, team.team != nil { TeamStore.scheduleRefresh() }
+        }
+        .overlay(alignment: .top) {
+            if let c = team.banner, onboarded {
+                TeamChangeBanner(change: c, onOpen: {
+                    team.banner = nil
+                    team.opening = c
+                }, onClose: { withAnimation { team.banner = nil } })
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .task(id: c.id) {
+                    try? await Task.sleep(for: .seconds(10))
+                    withAnimation { if team.banner?.id == c.id { team.banner = nil } }
+                }
+            }
+        }
+        .animation(.spring(duration: 0.4), value: team.banner?.id)
+        .sheet(item: Binding(get: { team.opening }, set: { team.opening = $0 })) { c in
+            NavigationStack { ChangeDetailView(change: c) }
+        }
+        .sheet(isPresented: $showTeam) { TeamView() }
+        .onOpenURL { url in
+            guard let code = TeamCode.from(url: url) else { return }
+            team.joinCode = code
+            showTeam = true
         }
     }
 }

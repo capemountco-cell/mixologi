@@ -21,7 +21,7 @@ struct RecipesView: View {
                     }
                     Button { asking = true } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "sparkles").font(.system(size: 22, weight: .regular)).foregroundStyle(.black)
+                            Image(systemName: "sparkles").font(.brand(22, .regular)).foregroundStyle(.black)
                                 .frame(width: 48, height: 48).background(Circle().fill(Theme.lime))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Ask Hope for a recipe").font(.system(size: 17, weight: .regular)).foregroundStyle(Theme.text)
@@ -69,7 +69,7 @@ struct RecipeRow: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: recipe.style.lowercased().contains("stir") ? "wineglass" : "wineglass.fill")
-                .font(.system(size: 22, weight: .regular)).foregroundStyle(Theme.cyan)
+                .font(.brand(22, .regular)).foregroundStyle(Theme.cyan)
                 .frame(width: 52, height: 52)
                 .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.panelRaised))
             VStack(alignment: .leading, spacing: 3) {

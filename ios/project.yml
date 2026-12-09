@@ -44,6 +44,13 @@ targets:
         UIUserInterfaceStyle: Dark
         NSCameraUsageDescription: Mixology watches your hands and arms on-device to measure your pours, shakes and stirs. Video never leaves your phone.
         ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: Hope listens when you talk to her, so you can say a spec out loud or ask a question. Audio is sent to OpenAI only while the talk button is on.
+        UIAppFonts: [Montserrat-Light.ttf, Montserrat-Regular.ttf, Montserrat-Medium.ttf, Montserrat-SemiBold.ttf]
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [app.mixology.coach.team-refresh]
+        CFBundleURLTypes:
+          - CFBundleURLName: app.mixology.coach.join
+            CFBundleURLSchemes: [mixology]
   MixologyTests:
     type: bundle.unit-test
     platform: iOS

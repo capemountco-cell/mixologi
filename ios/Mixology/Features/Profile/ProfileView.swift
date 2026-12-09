@@ -17,11 +17,19 @@ struct ProfileView: View {
     @State private var confirmReset = false
     @State private var voiceTest = CoachVoice()
     @State private var showChallenges = false
+    @State private var showTeam = false
+    @State private var talking: HopeTalkRequest?
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
+                    Button { showTeam = true } label: {
+                        Label(TeamStore.shared.team.map { "Team · \($0.name)" } ?? "Team & recipe alerts", systemImage: "person.2").frame(minHeight: 44)
+                    }
+                    Button { talking = .quiz } label: {
+                        Label("Talk to Hope", systemImage: "waveform.circle").frame(minHeight: 44)
+                    }
                     Button { showChallenges = true } label: {
                         Label("Challenges & badges", systemImage: "rosette").frame(minHeight: 44)
                     }
@@ -91,6 +99,8 @@ struct ProfileView: View {
             .background(LuxeBackground())
             .navigationTitle("Profile")
             .sheet(isPresented: $showChallenges) { ChallengesView().presentationDragIndicator(.visible) }
+            .sheet(isPresented: $showTeam) { TeamView() }
+            .fullScreenCover(item: $talking) { r in TalkToHopeView(request: r) }
             .confirmationDialog("Erase \(sessions.count) sessions?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Erase", role: .destructive) {
                     for s in sessions { context.delete(s) }

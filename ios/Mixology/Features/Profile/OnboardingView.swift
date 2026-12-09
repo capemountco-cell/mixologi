@@ -175,7 +175,7 @@ struct OnboardingView: View {
                 Text(heading).capsLabel(Theme.textDim, size: 13)
                     .accessibilityAddTraits(.isHeader)
                 Text(detail)
-                    .font(.system(size: 22, weight: .light)).foregroundStyle(Theme.text)
+                    .font(.brand(22, .light)).foregroundStyle(Theme.text)
                     .multilineTextAlignment(.center).lineSpacing(5)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -208,7 +208,7 @@ struct OnboardingView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text("Height").capsLabel(Theme.textFaint, size: 10)
                     Spacer()
-                    Text("\(Int(heightCm))").font(.system(size: 22, weight: .light)).foregroundStyle(Theme.text)
+                    Text("\(Int(heightCm))").font(.brand(22, .light)).foregroundStyle(Theme.text)
                     Text("cm").font(.system(size: 13)).foregroundStyle(Theme.textDim)
                 }
                 Slider(value: $heightCm, in: 120...220, step: 1).tint(Theme.gold)
@@ -266,7 +266,7 @@ struct OnboardingView: View {
 
     private func tourRow(_ symbol: String, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .light)).foregroundStyle(Theme.gold)
+            Image(systemName: symbol).font(.brand(18, .light)).foregroundStyle(Theme.gold)
                 .frame(width: 44, height: 44)
                 .overlay(Circle().stroke(Theme.gold.opacity(0.35), lineWidth: 1))
             VStack(alignment: .leading, spacing: 3) {

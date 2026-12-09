@@ -85,7 +85,7 @@ struct TechniqueRow: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: spec.symbol)
-                .font(.system(size: 24, weight: .regular)).foregroundStyle(Theme.lime)
+                .font(.brand(24, .regular)).foregroundStyle(Theme.lime)
                 .frame(width: 52, height: 52)
                 .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.panelRaised))
             VStack(alignment: .leading, spacing: 3) {
@@ -130,7 +130,7 @@ struct TechniqueSetupSheet: View {
             VStack(alignment: .leading, spacing: 18) {
                 Capsule().fill(Theme.chip).frame(width: 40, height: 5).frame(maxWidth: .infinity)
                 HStack(spacing: 12) {
-                    Image(systemName: spec.symbol).font(.system(size: 28, weight: .regular)).foregroundStyle(Theme.lime)
+                    Image(systemName: spec.symbol).font(.brand(28, .regular)).foregroundStyle(Theme.lime)
                     VStack(alignment: .leading) {
                         Text(spec.name.uppercased()).font(.display(34)).foregroundStyle(Theme.text)
                         Text(personalBest > 0 ? "Personal best \(personalBest)" : "No attempts yet")
@@ -205,7 +205,7 @@ struct ChallengeRow: View {
         let done = progress >= challenge.goal
         HStack(spacing: 10) {
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 20)).foregroundStyle(done ? Theme.lime : Theme.textFaint)
+                .font(.brand(20)).foregroundStyle(done ? Theme.lime : Theme.textFaint)
             VStack(alignment: .leading, spacing: 4) {
                 Text(challenge.title).font(.system(size: 15, weight: .medium)).foregroundStyle(done ? Theme.textDim : .white)
                     .strikethrough(done)
