@@ -31,6 +31,7 @@ struct HopeOrb: View {
 }
 
 /// Mute · pause/resume · replay, used wherever Hope is guiding.
+/// `large`: three equal round buttons (welcome screen). Otherwise compact icons for the Hope bar.
 struct HopeControls: View {
     let voice: CoachVoice
     let line: String
@@ -38,20 +39,28 @@ struct HopeControls: View {
     @AppStorage("hope.guideMuted") private var muted = false
 
     var body: some View {
-        HStack(spacing: large ? 28 : 6) {
-            round(muted ? "speaker.slash" : "speaker.wave.2", muted ? "Unmute Hope" : "Mute Hope", small: true) {
-                muted.toggle()
-                voice.setMuted(muted)
-            }
+        HStack(spacing: large ? 18 : 0) {
             if large {
-                round(voice.isPaused ? "play.fill" : "pause.fill", voice.isPaused ? "Resume Hope" : "Pause Hope", small: false) { togglePause() }
-                round("arrow.counterclockwise", "Hear that again", small: true) { voice.replay(line) }
+                circle(muteSymbol, muteLabel, size: 52) { toggleMute() }
+                circle(pauseSymbol, pauseLabel, size: 52) { togglePause() }
+                circle("arrow.counterclockwise", "Hear that again", size: 52) { voice.replay(line) }
             } else {
-                round("arrow.counterclockwise", "Hear that again", small: true) { voice.replay(line) }
-                round(voice.isPaused ? "play.fill" : "pause.fill", voice.isPaused ? "Resume Hope" : "Pause Hope", small: true) { togglePause() }
+                plain("arrow.counterclockwise", "Hear that again") { voice.replay(line) }
+                plain(muteSymbol, muteLabel) { toggleMute() }
+                circle(pauseSymbol, pauseLabel, size: 44) { togglePause() }
             }
         }
         .onAppear { voice.setMuted(muted) }
+    }
+
+    private var muteSymbol: String { muted ? "speaker.slash" : "speaker.wave.2" }
+    private var muteLabel: String { muted ? "Unmute Hope" : "Mute Hope" }
+    private var pauseSymbol: String { voice.isPaused || !voice.isSpeaking ? "play.fill" : "pause.fill" }
+    private var pauseLabel: String { voice.isPaused ? "Resume Hope" : voice.isSpeaking ? "Pause Hope" : "Play Hope again" }
+
+    private func toggleMute() {
+        muted.toggle()
+        voice.setMuted(muted)
     }
 
     private func togglePause() {
@@ -60,20 +69,51 @@ struct HopeControls: View {
         else { voice.replay(line) }
     }
 
-    private func round(_ symbol: String, _ label: String, small: Bool, action: @escaping () -> Void) -> some View {
-        let d: CGFloat = small ? (large ? 54 : 44) : 78
-        return Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: small ? 18 : 24, weight: .light))
-                .foregroundStyle(Theme.text)
-                .frame(width: d, height: d)
-                .background(Circle().fill(small ? Color.white.opacity(0.04)
-                                                : Color(hex: 0x14120E)))
-                .overlay(Circle().stroke(small ? Color.white.opacity(0.14) : Theme.gold.opacity(0.5), lineWidth: 1))
-                .shadow(color: small ? .clear : Theme.gold.opacity(0.16), radius: 18)
+    private func plain(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 16, weight: .light)).foregroundStyle(Theme.text)
+                .frame(width: 40, height: 44)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+
+    private func circle(_ symbol: String, _ label: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size > 48 ? 18 : 13, weight: .light))
+                .foregroundStyle(Theme.text)
+                .frame(width: size, height: size)
+                .background(Circle().fill(Color.white.opacity(size > 48 ? 0.04 : 0.06)))
+                .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Hope's bar, docked at the top of a guided screen: her orb, what she's saying, and her controls.
+struct HopeBar: View {
+    let voice: CoachVoice
+    /// The words shown in the bar (the part of her line that isn't the screen's heading).
+    let caption: String
+    /// Everything she says on this screen, for replay.
+    let line: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HopeOrb(live: voice.isSpeaking && !voice.isPaused, size: 36)
+            Text(caption)
+                .font(.system(size: 13, weight: .light)).foregroundStyle(Color(hex: 0xCFCAC1))
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HopeControls(voice: voice, line: line, large: false)
+        }
+        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.panel))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.gold.opacity(0.25), lineWidth: 1))
+        .accessibilityElement(children: .contain)
     }
 }
 

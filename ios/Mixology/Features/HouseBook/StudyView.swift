@@ -119,20 +119,67 @@ struct StudyView: View {
     private var question: some View {
         let q = questions[qIndex]
         return VStack(alignment: .leading, spacing: 18) {
-            Text("Question \(qIndex + 1) of \(questions.count)").capsLabel(Theme.gold)
+            // The drink being drilled, so the render anchors every question.
+            HStack(spacing: 14) {
+                DrinkThumb(drink: drink, size: 64)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(drink.name).font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text)
+                    Text(drink.style).font(.system(size: 13)).foregroundStyle(Theme.textDim).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .glass()
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Question \(qIndex + 1) of \(questions.count)").capsLabel(Theme.gold)
+                    Spacer()
+                    Button {
+                        CoachVoice.configureAudioSession()
+                        voice.say(q.prompt, priority: 3)
+                    } label: {
+                        Label("Hear it", systemImage: "speaker.wave.2")
+                            .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.gold)
+                            .padding(.horizontal, 12).frame(minHeight: 36)
+                            .overlay(Capsule().stroke(Theme.gold.opacity(0.34), lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hear the question")
+                }
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.08))
+                        Capsule().fill(Theme.gold)
+                            .frame(width: g.size.width * CGFloat(qIndex + (chosen == nil ? 0 : 1)) / CGFloat(max(questions.count, 1)))
+                    }
+                }
+                .frame(height: 3)
+            }
+
             Text(q.prompt).font(.system(size: 22, weight: .light)).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 10) {
                 ForEach(Array(q.choices.enumerated()), id: \.offset) { n, c in
-                    Button { answer(n) } label: { choice(c, state: choiceState(n, q)) }
+                    Button { answer(n) } label: { choice(c, letter: n, state: choiceState(n, q)) }
                         .buttonStyle(.plain)
                         .disabled(chosen != nil)
                 }
             }
             if let chosen {
-                Text(chosen == q.answer ? "Right." : "It's \(q.correctText).")
-                    .font(.system(size: 15, weight: .regular)).foregroundStyle(chosen == q.answer ? Theme.gold : Theme.pink)
-                PrimaryButton(title: "Next", symbol: "arrow.right") { nextQuestion() }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(chosen == q.answer ? "Right · the full spec" : "It's \(q.correctText) · the full spec")
+                        .capsLabel(chosen == q.answer ? Theme.gold : Theme.pink)
+                    ForEach(Array(drink.ingredients.enumerated()), id: \.offset) { _, ing in
+                        Text(ing.line).font(.system(size: 15)).foregroundStyle(Theme.text)
+                    }
+                    Text("\(drink.glass) · \(drink.ice) · \(drink.garnish)")
+                        .font(.system(size: 13)).foregroundStyle(Theme.textDim)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .glass()
+                PrimaryButton(title: qIndex + 1 < questions.count ? "Next question" : "Continue", symbol: "arrow.right") { nextQuestion() }
             }
         }
     }
@@ -200,17 +247,25 @@ struct StudyView: View {
         return n == chosen ? .wrong : .idle
     }
 
-    private func choice(_ text: String, state: ChoiceState) -> some View {
+    private func choice(_ text: String, letter: Int? = nil, state: ChoiceState) -> some View {
         let edge: Color = state == .right ? Theme.gold : state == .wrong ? Theme.pink : Theme.stroke
-        return Text(text)
-            .font(.system(size: 16, weight: .regular)).foregroundStyle(Theme.text)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-            .padding(14)
-            .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
-                .fill(state == .right ? Theme.gold.opacity(0.12) : Theme.panel))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).stroke(edge, lineWidth: state == .idle ? 0.5 : 1))
+        return HStack(spacing: 12) {
+            if let letter {
+                Text(String(UnicodeScalar(UInt8(65 + min(letter, 25)))))
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(state == .idle ? Theme.textDim : edge)
+                    .frame(width: 28, height: 28)
+                    .overlay(Circle().stroke(state == .idle ? Theme.stroke : edge, lineWidth: 0.75))
+            }
+            Text(text)
+                .font(.system(size: 16, weight: .regular)).foregroundStyle(Theme.text)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+            .fill(state == .right ? Theme.gold.opacity(0.12) : Theme.panel))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).stroke(edge, lineWidth: state == .idle ? 0.5 : 1))
     }
 
     private func line(_ label: String, _ value: String) -> some View {
