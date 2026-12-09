@@ -15,8 +15,8 @@ struct MixologyApp: App {
         let tab = UITabBarAppearance()
         tab.configureWithTransparentBackground()
         tab.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialDark)
-        tab.backgroundColor = UIColor.black.withAlphaComponent(0.35)
-        tab.shadowColor = UIColor.white.withAlphaComponent(0.12)
+        tab.backgroundColor = UIColor.black.withAlphaComponent(0.72)
+        tab.shadowColor = UIColor.white.withAlphaComponent(0.08)
         let item = UITabBarItemAppearance()
         let font = UIFont.systemFont(ofSize: 10, weight: .medium)
         item.normal.titleTextAttributes = [.font: font, .kern: 1.6, .foregroundColor: UIColor(Theme.textDim)]
@@ -57,9 +57,9 @@ struct RootView: View {
             if onboarded {
                 TabView {
                     PracticeView().tabItem { Label("Craft", systemImage: "drop") }
+                    HouseBookView().tabItem { Label("Book", systemImage: "book.closed") }
                     RecipesView().tabItem { Label("Recipes", systemImage: "wineglass") }
                     StatsView().tabItem { Label("History", systemImage: "chart.line.uptrend.xyaxis") }
-                    ChallengesView().tabItem { Label("Challenges", systemImage: "rosette") }
                     ProfileView().tabItem { Label("Profile", systemImage: "person.crop.circle") }
                 }
             } else {

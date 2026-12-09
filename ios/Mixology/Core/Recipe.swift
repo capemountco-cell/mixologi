@@ -10,6 +10,8 @@ struct RecipeStep: Codable, Hashable, Identifiable {
     var ml: Double = 0
     var seconds: Double = 0
     var text: String = ""
+    /// How the spec writes the pour ("1.5 oz Licor 43"); optional so older saved recipes still decode.
+    var display: String?
 
     var measured: Bool { kind != .action }
 
@@ -32,7 +34,9 @@ struct RecipeStep: Codable, Hashable, Identifiable {
     /// What Hope says to start the step.
     var instruction: String {
         switch kind {
-        case .pour: return "Free pour \(Fmt.num(ml)) ml of \(ingredient)."
+        case .pour:
+            if let display { return "Free pour \(display) (\(Fmt.num(ml)) ml)." }
+            return "Free pour \(Fmt.num(ml)) ml of \(ingredient)."
         case .shake: return "Hard shake with ice for \(Fmt.num(seconds > 0 ? seconds : 12)) seconds."
         case .dryShake: return "Dry shake, no ice, for \(Fmt.num(seconds > 0 ? seconds : 8)) seconds."
         case .stir: return "Stir with ice for \(Fmt.num(seconds > 0 ? seconds : 25)) seconds."
@@ -42,7 +46,7 @@ struct RecipeStep: Codable, Hashable, Identifiable {
 
     var shortLabel: String {
         switch kind {
-        case .pour: return "\(Fmt.num(ml)) ml \(ingredient)"
+        case .pour: return display ?? "\(Fmt.num(ml)) ml \(ingredient)"
         case .shake: return "Shake"
         case .dryShake: return "Dry shake"
         case .stir: return "Stir"

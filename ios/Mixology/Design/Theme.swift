@@ -1,17 +1,18 @@
 import SwiftUI
 
-/// Noir & champagne: gradient black, frosted glass and a warm gold accent.
+/// Noir: near-pure black with a barely-there gradient, smoked glass and a restrained gold accent.
 /// Token names are kept from the first palette so every screen picks the new look up.
 enum Theme {
-    static let bg = Color(hex: 0x050403)
-    static let bgWarm = Color(hex: 0x1C160D)
+    static let bg = Color(hex: 0x030303)
+    /// Top of the background gradient: a soft graphite that fades into black.
+    static let bgWarm = Color(hex: 0x141414)
     /// Glass fills: translucent white over the black gradient.
-    static let panel = Color.white.opacity(0.06)
-    static let panelRaised = Color.white.opacity(0.09)
-    static let chip = Color.white.opacity(0.08)
-    static let stroke = Color.white.opacity(0.14)
+    static let panel = Color.white.opacity(0.045)
+    static let panelRaised = Color.white.opacity(0.075)
+    static let chip = Color.white.opacity(0.07)
+    static let stroke = Color.white.opacity(0.10)
     /// Smoked glass for panels drawn over the live camera.
-    static let hud = Color(hex: 0x14120E, alpha: 0.66)
+    static let hud = Color(hex: 0x0A0A0A, alpha: 0.66)
 
     /// Accents (legacy names). `lime` is now the champagne gold used for every primary accent.
     static let lime = Color(hex: 0xD9BE86)
@@ -48,13 +49,17 @@ enum Theme {
     }
 }
 
-/// Gradient black with a soft gold glow, used behind every screen.
+/// Black with a slight graphite-to-black gradient and the faintest warm glow at the top.
 struct LuxeBackground: View {
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Theme.bgWarm, Theme.bg, .black], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Theme.gold.opacity(0.16), .clear], center: UnitPoint(x: 0.5, y: 0.05),
-                           startRadius: 0, endRadius: 420)
+            Color.black
+            LinearGradient(stops: [.init(color: Theme.bgWarm, location: 0),
+                                   .init(color: Theme.bg, location: 0.55),
+                                   .init(color: .black, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [Theme.gold.opacity(0.05), .clear], center: UnitPoint(x: 0.5, y: 0),
+                           startRadius: 0, endRadius: 360)
         }
         .ignoresSafeArea()
     }

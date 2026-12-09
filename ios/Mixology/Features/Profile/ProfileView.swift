@@ -16,10 +16,16 @@ struct ProfileView: View {
     @State private var busy = false
     @State private var confirmReset = false
     @State private var voiceTest = CoachVoice()
+    @State private var showChallenges = false
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Button { showChallenges = true } label: {
+                        Label("Challenges & badges", systemImage: "rosette").frame(minHeight: 44)
+                    }
+                }
                 Section("You") {
                     TextField("Name", text: $name).textContentType(.givenName).frame(minHeight: 44)
                     Stepper(value: $heightCm, in: 120...220, step: 1) {
@@ -78,6 +84,7 @@ struct ProfileView: View {
             .scrollContentBackground(.hidden)
             .background(LuxeBackground())
             .navigationTitle("Profile")
+            .sheet(isPresented: $showChallenges) { ChallengesView().presentationDragIndicator(.visible) }
             .confirmationDialog("Erase \(sessions.count) sessions?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Erase", role: .destructive) {
                     for s in sessions { context.delete(s) }
