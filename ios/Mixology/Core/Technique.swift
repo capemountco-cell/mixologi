@@ -204,7 +204,8 @@ enum TechniqueCatalog {
         ],
         defaultAttempts: 5, difficulty: 3, targets: TechniqueTargets(ml: 30))
 
-    static let all: [TechniqueSpec] = [pour, shake, stir]
+    /// The drills on offer. Free pour is retired (pours are jiggered); its spec stays so old sessions still read.
+    static let all: [TechniqueSpec] = [shake, stir]
 
     static func spec(_ kind: TechniqueKind) -> TechniqueSpec {
         switch kind {

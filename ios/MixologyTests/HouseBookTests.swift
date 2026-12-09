@@ -18,10 +18,10 @@ final class HouseBookTests: XCTestCase {
     func testOuncesParseAndConvert() {
         let i = HouseIngredient(amount: ".75 oz", item: "Lime")
         XCTAssertEqual(i.ounces, 0.75)
-        XCTAssertEqual(i.ml, 22)
+        XCTAssertEqual(i.ml, 22.18, accuracy: 0.01)
         XCTAssertTrue(i.pourable)
         XCTAssertNil(HouseIngredient(amount: "2 dashes", item: "Bitters").ounces)
-        XCTAssertEqual(HouseIngredient(amount: "1.5 oz", item: "Tequila").ml, 44)
+        XCTAssertEqual(HouseIngredient(amount: "1.5 oz", item: "Tequila").ml, 44.36, accuracy: 0.01)
     }
 
     func testSpokenAmounts() {
@@ -48,7 +48,7 @@ final class HouseBookTests: XCTestCase {
         let json = #"{"id":"\#(UUID().uuidString)","kind":"pour","ingredient":"Gin","ml":50,"seconds":0,"text":""}"#
         let s = try JSONDecoder().decode(RecipeStep.self, from: Data(json.utf8))
         XCTAssertNil(s.display)
-        XCTAssertEqual(s.shortLabel, "50 ml Gin")
+        XCTAssertEqual(s.shortLabel, "1.75 oz Gin") // old ml steps now read in ounces
     }
 
     func testQuizQuestionsAreWellFormed() {

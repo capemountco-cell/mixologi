@@ -16,10 +16,10 @@ struct HouseIngredient: Hashable, Codable {
         return v
     }
 
-    /// Big enough to free pour and measure with the camera.
+    /// A jigger measure (a quarter ounce or more); smaller amounts are dashes and spoons.
     var pourable: Bool { (ounces ?? 0) >= 0.25 }
 
-    var ml: Double { ((ounces ?? 0) * 29.5735).rounded() }
+    var ml: Double { Oz.ml(ounces ?? 0) }
 
     var line: String { "\(amount) \(item)" }
 }
@@ -74,7 +74,7 @@ struct HouseDrink: Identifiable, Hashable {
         return s
     }
 
-    /// A guided build for the camera session, pours measured in ml from the book's ounces.
+    /// A guided build for the camera session: jigger each pour (in the book's ounces), camera on shakes and stirs.
     func recipe() -> Recipe {
         var out: [RecipeStep] = []
         for f in flow {

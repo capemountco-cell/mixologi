@@ -105,15 +105,14 @@ final class GamificationTests: XCTestCase {
         XCTAssertEqual(Stats(sessions: [session(4, attempts: [pour(1)])], calendar: cal, now: day(7)).streak, 0)
     }
 
-    func testPourAchievements() {
+    func testOldPourHistoryStillReadsButEarnsNoPourBadges() {
         let s = Stats(sessions: [session(1, attempts: [pour(4), pour(-1.5), pour(3), pour(20)])], calendar: cal, now: day(1))
         let ids = Set(s.unlocked.map(\.id))
-        XCTAssertTrue(ids.contains("firstPour"))
-        XCTAssertTrue(ids.contains("bullseye"))
-        XCTAssertTrue(ids.contains("sharpshooter"))
+        XCTAssertFalse(ids.contains("firstPour"))
+        XCTAssertFalse(ids.contains("bullseye"))
         XCTAssertFalse(ids.contains("firstDrink"))
         XCTAssertEqual(s.bestPourRun(withinPct: 5), 3)
-        XCTAssertEqual(s.recentPourAccuracy ?? 0, (4 + 1.5 + 3 + 20) / 4, accuracy: 0.001)
+        XCTAssertFalse(DailyChallenges.pool.contains { if case .accuratePours = $0.kind { return true }; return false })
     }
 
     func testDrinkAchievementsAndChallenges() {

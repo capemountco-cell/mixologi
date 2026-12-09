@@ -119,7 +119,7 @@ final class SessionViewModel {
     }
 
     /// Spec for HUD layout: the current one, or the last measured one while on an action step.
-    var displaySpec: TechniqueSpec { currentSpec ?? attemptSpecs.last ?? recipe?.steps.compactMap(\.technique).first ?? TechniqueCatalog.pour }
+    var displaySpec: TechniqueSpec { currentSpec ?? attemptSpecs.last ?? recipe?.steps.compactMap(\.technique).first ?? TechniqueCatalog.shake }
 
     var targetAttempts: Int {
         switch plan {
@@ -139,7 +139,7 @@ final class SessionViewModel {
 
     var headerTitle: String {
         switch plan {
-        case let .technique(s, _): return s.kind == .pour ? "\(s.name) \(Fmt.num(s.targetMl)) ml" : s.name
+        case let .technique(s, _): return s.name
         case let .recipe(r): return r.name
         }
     }
@@ -147,7 +147,8 @@ final class SessionViewModel {
     var scoreNow: Int { attempts.last?.score ?? 0 }
     var averageScore: Int { attempts.isEmpty ? 0 : attempts.map(\.score).reduce(0, +) / attempts.count }
     var workingOnScreenRight: Bool { settings.handedness == .right ? camera.isMirrored : !camera.isMirrored }
-    var isActionStep: Bool { stage == .active && currentStep?.kind == .action }
+    /// A tap-Done step: a jigger pour or an action (ice, strain, garnish).
+    var isActionStep: Bool { stage == .active && currentStep != nil && currentStep?.measured == false }
     var recipeComplete: Bool { recipe != nil && !stepDone.isEmpty && stepDone.allSatisfy { $0 } }
 
     // MARK: - Lifecycle
@@ -281,7 +282,7 @@ final class SessionViewModel {
 
     private func techniqueIntro(_ s: TechniqueSpec) -> String {
         switch s.kind {
-        case .pour: return "Free pour \(Fmt.num(s.targetMl)) ml when you're ready. I'll measure every pour."
+        case .pour: return "Jigger your pour, then tap Done."
         case .shake: return "Lock the tin together and shake when you're ready."
         case .stir: return "Ice in the mixing glass, then start stirring when you're ready."
         }
@@ -319,14 +320,14 @@ final class SessionViewModel {
         if let fault = attempt.worstFault(in: spec) {
             setCue(CoachEngine.correction(for: fault, in: attempt, spec: spec), good: false)
         } else {
-            setCue(attempt.kind == .pour ? "\(Fmt.num(attempt.values[.pourMl] ?? 0)) ml, on the money" : "Clean, \(attempt.score)", good: true)
+            setCue("Clean, \(attempt.score)", good: true)
         }
         if attempt.score > personalBest && personalBest > 0 && !bestAnnounced && attempt.score >= 80 {
             bestAnnounced = true
             milestone = "New personal best: \(attempt.score)"
             voice.say("New personal best!", priority: 2)
         } else if attempt.score >= 95 {
-            milestone = attempt.kind == .pour ? "Bullseye pour!" : "Perfect \(spec.name.lowercased())!"
+            milestone = "Perfect \(spec.name.lowercased())!"
         }
         if let say { voice.say(say.text, priority: say.priority) }
 

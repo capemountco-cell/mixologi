@@ -75,7 +75,7 @@ struct RecipeRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(recipe.name.uppercased()).font(.display(22)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
                 Text(recipe.style).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.textDim)
-                Text("\(recipe.steps.count) steps · \(recipe.measuredSteps) measured · \(Fmt.num(recipe.totalMl)) ml")
+                Text("\(recipe.steps.count) steps · \(recipe.measuredSteps) measured · \(Oz.label(recipe.totalOz))")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textFaint)
             }
             Spacer()
@@ -119,7 +119,7 @@ struct RecipeDetailSheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(step.instruction).font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Text(step.measured ? "measured by camera" : "tap Done").font(.system(size: 12, weight: .regular))
+                            Text(step.measured ? "measured by camera" : step.kind == .pour ? "jigger · tap Done" : "tap Done").font(.system(size: 12, weight: .regular))
                                 .foregroundStyle(step.measured ? Theme.lime : Theme.textFaint)
                         }
                         Spacer(minLength: 0)

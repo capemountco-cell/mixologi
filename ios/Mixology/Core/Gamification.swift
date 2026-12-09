@@ -191,9 +191,6 @@ struct Stats {
 
 enum Achievements {
     static let all: [Achievement] = [
-        .init(id: "firstPour", title: "First Pour", detail: "Measure your first free pour", symbol: "drop.fill") { !$0.pourErrors.isEmpty },
-        .init(id: "bullseye", title: "Bullseye", detail: "A pour within 2% of target", symbol: "scope") { ($0.bestPourError ?? 100) <= 2 },
-        .init(id: "sharpshooter", title: "Sharpshooter", detail: "3 pours in a row within ±5%", symbol: "target") { $0.bestPourRun(withinPct: 5) >= 3 },
         .init(id: "ironWrist", title: "Iron Wrist", detail: "Shake 10 s+ at 3.5 Hz or faster", symbol: "bolt.fill") { s in
             s.allAttempts.contains { $0.kind == .shake && ($0.value(.shakeRate) ?? 0) >= 3.5 && ($0.value(.shakeTime) ?? 0) >= 10 }
         },
@@ -203,7 +200,7 @@ enum Achievements {
         .init(id: "firstDrink", title: "First Round", detail: "Build a full recipe", symbol: "wineglass.fill") { $0.drinksMade >= 1 },
         .init(id: "menu5", title: "Back Bar", detail: "Build 5 different drinks", symbol: "list.bullet.rectangle.fill") { $0.distinctDrinks.count >= 5 },
         .init(id: "perfect", title: "Flawless", detail: "Score a perfect 100", symbol: "star.fill") { $0.allAttempts.contains { $0.score == 100 } },
-        .init(id: "allRound", title: "All-Rounder", detail: "Practise pour, shake and stir", symbol: "square.grid.3x3.fill") { $0.techniquesTried.count == 3 },
+        .init(id: "allRound", title: "All-Rounder", detail: "Practise shake and stir", symbol: "square.grid.3x3.fill") { $0.techniquesTried.isSuperset(of: [.shake, .stir]) },
         .init(id: "streak3", title: "Regular", detail: "3-day streak", symbol: "flame.fill") { $0.bestStreak >= 3 },
         .init(id: "streak7", title: "Industry Night", detail: "7-day streak", symbol: "moon.stars.fill") { $0.bestStreak >= 7 },
         .init(id: "century", title: "Century", detail: "100 measured attempts", symbol: "100.circle.fill") { $0.totalAttempts >= 100 },
@@ -213,15 +210,14 @@ enum Achievements {
 
 enum DailyChallenges {
     static let pool: [Challenge] = [
-        .init(id: "pours3", title: "3 pours within ±5%", kind: .accuratePours(withinPct: 5), goal: 3, xp: 40),
         .init(id: "shake2", title: "2 shakes scoring 85+", kind: .techniqueScore(.shake, min: 85), goal: 2, xp: 35),
         .init(id: "stir2", title: "2 stirs scoring 85+", kind: .techniqueScore(.stir, min: 85), goal: 2, xp: 35),
         .init(id: "drink1", title: "Build a full recipe", kind: .recipes, goal: 1, xp: 40),
         .init(id: "drink85", title: "Build a drink scoring 85+", kind: .recipeScore(85), goal: 1, xp: 50),
         .init(id: "attempts15", title: "15 measured attempts", kind: .attempts, goal: 15, xp: 30),
         .init(id: "perfect1", title: "Land a 95+ attempt", kind: .perfect, goal: 1, xp: 35),
-        .init(id: "allthree", title: "Pour, shake and stir today", kind: .techniques, goal: 3, xp: 35),
-        .init(id: "pours10", title: "10 pours within ±10%", kind: .accuratePours(withinPct: 10), goal: 10, xp: 45),
+        .init(id: "allthree", title: "Shake and stir today", kind: .techniques, goal: 2, xp: 35),
+        .init(id: "drink90", title: "Build a drink scoring 90+", kind: .recipeScore(90), goal: 1, xp: 55),
         .init(id: "drinks2", title: "Build 2 recipes", kind: .recipes, goal: 2, xp: 50),
     ]
 

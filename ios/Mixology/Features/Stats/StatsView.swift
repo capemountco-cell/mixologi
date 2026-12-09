@@ -30,7 +30,6 @@ struct StatsView: View {
                             }
                         }
                     } else {
-                        if !stats.pourErrors.isEmpty && (filter == "all" || filter == "pour") { pourChart }
                         scoreChart
                         SectionHeader(title: "History", trailing: "\(filtered.count) sessions")
                         ForEach(filtered) { s in

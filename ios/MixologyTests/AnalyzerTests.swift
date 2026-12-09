@@ -222,15 +222,21 @@ final class RecipeTests: XCTestCase {
     func testClassicsAreWellFormed() {
         XCTAssertEqual(Set(RecipeBook.classics.map(\.id)).count, RecipeBook.classics.count)
         for r in RecipeBook.classics {
-            XCTAssertGreaterThan(r.measuredSteps, 1, r.name)
-            for s in r.steps where s.kind == .pour { XCTAssertGreaterThan(s.ml, 0, r.name) }
+            XCTAssertGreaterThanOrEqual(r.measuredSteps, 1, r.name) // the shake or stir
+            for s in r.steps where s.kind == .pour {
+                XCTAssertGreaterThan(s.oz, 0, r.name)
+                XCTAssertFalse(s.measured, "pours are jiggered, not camera-measured")
+                XCTAssertTrue(s.shortLabel.contains(" oz "), s.shortLabel)
+            }
         }
     }
 
     func testStepTargets() {
-        let pour = RecipeStep(kind: .pour, ingredient: "gin", ml: 45)
-        XCTAssertEqual(pour.technique?.targetMl, 45)
-        XCTAssertEqual(pour.instruction, "Free pour 45 ml of gin.")
+        let pour = RecipeStep(kind: .pour, ingredient: "gin", ml: Oz.ml(1.5))
+        XCTAssertNil(pour.technique)
+        XCTAssertFalse(pour.measured)
+        XCTAssertEqual(pour.instruction, "Jigger 1.5 oz of gin.")
+        XCTAssertEqual(RecipeStep(kind: .pour, ingredient: "gin", ml: 45, display: "1.5 oz Gin").instruction, "Jigger 1.5 oz Gin.")
         let shake = RecipeStep(kind: .shake, seconds: 12)
         let time = shake.technique!.checks.first { $0.id == "time" }!
         XCTAssertTrue(time.lower <= 12 && time.upper >= 12)
@@ -241,9 +247,9 @@ final class RecipeTests: XCTestCase {
         let json: [String: Any] = [
             "name": "Paloma", "style": "Highball", "glass": "Highball", "garnish": "Grapefruit",
             "steps": [
-                ["kind": "pour", "ingredient": "tequila", "ml": 50],
-                ["kind": "pour", "ingredient": "lime", "ml": 15.0],
-                ["kind": "pour", "ingredient": "", "ml": 10], // no ingredient → dropped
+                ["kind": "pour", "ingredient": "tequila", "oz": 2],
+                ["kind": "pour", "ingredient": "lime", "ml": 22.0], // older replies in ml → .75 oz
+                ["kind": "pour", "ingredient": "", "oz": 0.5], // no ingredient → dropped
                 ["kind": "flambé", "text": "?"], // unknown → dropped
                 ["kind": "shake", "seconds": 400], // clamped
                 ["kind": "action", "text": "Top with grapefruit soda"],
@@ -253,8 +259,23 @@ final class RecipeTests: XCTestCase {
         XCTAssertEqual(r.name, "Paloma")
         XCTAssertEqual(r.steps.count, 4)
         XCTAssertEqual(r.steps[2].seconds, 60)
+        XCTAssertEqual(r.steps[0].shortLabel, "2 oz tequila")
+        XCTAssertEqual(r.steps[1].shortLabel, ".75 oz lime")
         XCTAssertTrue(r.custom)
         XCTAssertNil(RecipeBook.fromAI(["name": "Nothing", "steps": [["kind": "action", "text": "Wave"]]]))
+    }
+
+    func testOunceLabels() {
+        XCTAssertEqual(Oz.label(1.5), "1.5 oz")
+        XCTAssertEqual(Oz.label(0.75), ".75 oz")
+        XCTAssertEqual(Oz.label(2), "2 oz")
+        XCTAssertEqual(Oz.label(0.125), ".125 oz")
+        XCTAssertEqual(Oz.from(ml: 30), 1)
+        XCTAssertEqual(Oz.from(ml: 45), 1.5)
+    }
+
+    func testFreePourIsRetired() {
+        XCTAssertFalse(TechniqueCatalog.all.contains { $0.kind == .pour })
     }
 }
 

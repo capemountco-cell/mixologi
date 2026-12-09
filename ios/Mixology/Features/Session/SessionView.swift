@@ -175,7 +175,7 @@ struct SessionView: View {
     private func actionPanel(_ step: RecipeStep) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Step \(model.stepIndex + 1)", trailing: "tap when done")
-            Text(step.text).font(.display(34)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+            Text(step.kind == .pour ? "Jigger \(step.shortLabel)" : step.text).font(.display(34)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
             if let r = model.recipe, model.stepIndex == r.steps.count - 1 {
                 Text("Garnish: \(r.garnish)").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.textDim)
             }
