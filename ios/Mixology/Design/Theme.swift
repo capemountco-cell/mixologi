@@ -5,17 +5,18 @@ import SwiftUI
 enum Theme {
     static let bg = Color(hex: 0x030303)
     /// Top of the background gradient: a soft graphite that fades into black.
-    static let bgWarm = Color(hex: 0x141414)
+    static let bgWarm = Color(hex: 0x0D0D11)
     /// Glass fills: translucent white over the black gradient.
-    static let panel = Color.white.opacity(0.045)
-    static let panelRaised = Color.white.opacity(0.075)
+    /// Cards: an almost-black, faintly warm solid with a hairline edge (no grey frost).
+    static let panel = Color(hex: 0x0F0E0C)
+    static let panelRaised = Color(hex: 0x16130E)
     static let chip = Color.white.opacity(0.07)
-    static let stroke = Color.white.opacity(0.10)
+    static let stroke = Color.white.opacity(0.09)
     /// Smoked glass for panels drawn over the live camera.
     static let hud = Color(hex: 0x0A0A0A, alpha: 0.66)
 
     /// Accents (legacy names). `lime` is now the champagne gold used for every primary accent.
-    static let lime = Color(hex: 0xD9BE86)
+    static let lime = Color(hex: 0xD4BC86)
     static let gold = lime
     static let cyan = Color(hex: 0xF0DDB3)   // pale champagne, secondary highlight
     static let lavender = Color(hex: 0xBFB3CF) // muted mauve
@@ -23,8 +24,8 @@ enum Theme {
     static let amber = Color(hex: 0xB8975A)  // bronze
 
     static let text = Color(hex: 0xF4F1EA)
-    static let textDim = Color(hex: 0xB9B3A8)
-    static let textFaint = Color(hex: 0x857F74)
+    static let textDim = Color(hex: 0xA39E95)
+    static let textFaint = Color(hex: 0x8E897F)
 
     static let radius: CGFloat = 16
     static let sheetRadius: CGFloat = 28
@@ -49,19 +50,14 @@ enum Theme {
     }
 }
 
-/// Black with a slight graphite-to-black gradient and the faintest warm glow at the top.
+/// Pure black with only a faint cool lift at the very top, like a dark bar at night.
 struct LuxeBackground: View {
     var body: some View {
-        ZStack {
-            Color.black
-            LinearGradient(stops: [.init(color: Theme.bgWarm, location: 0),
-                                   .init(color: Theme.bg, location: 0.55),
-                                   .init(color: .black, location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Theme.gold.opacity(0.05), .clear], center: UnitPoint(x: 0.5, y: 0),
-                           startRadius: 0, endRadius: 360)
-        }
-        .ignoresSafeArea()
+        LinearGradient(stops: [.init(color: Theme.bgWarm, location: 0),
+                               .init(color: Color(hex: 0x070708), location: 0.38),
+                               .init(color: Theme.bg, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea()
     }
 }
 
@@ -80,10 +76,9 @@ extension View {
         self.font(.caps(size)).tracking(size * 0.24).textCase(.uppercase).foregroundStyle(color)
     }
 
-    /// Frosted glass surface.
+    /// Card surface: near-black solid with a hairline edge.
     func glass(_ radius: CGFloat = Theme.radius) -> some View {
-        self.background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(.ultraThinMaterial))
-            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Theme.panel))
+        self.background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Theme.panel))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
     }
 }

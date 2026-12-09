@@ -15,7 +15,7 @@ struct MixologyApp: App {
         let tab = UITabBarAppearance()
         tab.configureWithTransparentBackground()
         tab.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialDark)
-        tab.backgroundColor = UIColor.black.withAlphaComponent(0.72)
+        tab.backgroundColor = UIColor(red: 0.06, green: 0.055, blue: 0.05, alpha: 0.82)
         tab.shadowColor = UIColor.white.withAlphaComponent(0.08)
         let item = UITabBarItemAppearance()
         let font = UIFont.systemFont(ofSize: 10, weight: .medium)

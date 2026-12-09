@@ -107,11 +107,13 @@ struct PrimaryButton: View {
             }
             .foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(Capsule().fill(.ultraThinMaterial))
-            .background(Capsule().fill(LinearGradient(colors: [Theme.gold.opacity(0.22), Theme.gold.opacity(0.06)],
+            .frame(minHeight: 60)
+            .background(Capsule().fill(LinearGradient(colors: [Color(hex: 0x15171A), Color(hex: 0x0A0B0C)],
                                                       startPoint: .top, endPoint: .bottom)))
-            .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
-            .shadow(color: Theme.gold.opacity(0.18), radius: 18)
+            .overlay(Capsule().stroke(Theme.gold.opacity(0.34), lineWidth: 1))
+            .overlay(Capsule().inset(by: 1).stroke(LinearGradient(colors: [.white.opacity(0.09), .clear],
+                                                                   startPoint: .top, endPoint: .center), lineWidth: 1))
+            .shadow(color: .black.opacity(0.7), radius: 16, y: 8)
         }
         .buttonStyle(.plain)
     }
@@ -127,8 +129,9 @@ struct IconButton: View {
                 .font(.system(size: 16, weight: .light))
                 .foregroundStyle(Theme.text)
                 .frame(width: 44, height: 44)
-                .background(Circle().fill(.ultraThinMaterial))
-                .overlay(Circle().stroke(Theme.stroke))
+                .background(Circle().fill(Color.black.opacity(0.45)))
+                .background(Circle().fill(.ultraThinMaterial).opacity(0.5))
+                .overlay(Circle().stroke(Color.white.opacity(0.14)))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
