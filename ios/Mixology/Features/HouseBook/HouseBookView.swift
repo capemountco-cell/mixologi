@@ -249,6 +249,7 @@ struct HouseDrinkDetail: View {
     @State private var session: SessionViewModel?
     @State private var store = MemoryStore.shared
     @State private var talking: HopeTalkRequest?
+    @State private var watching = false
 
     var body: some View {
         ScrollView {
@@ -298,6 +299,8 @@ struct HouseDrinkDetail: View {
                     fact("Garnish", drink.garnish)
 
                     SectionHeader(title: "Build")
+                    Button { voice.stop(); watching = true } label: { pill("Watch the build", "play.rectangle") }
+                        .buttonStyle(.plain)
                     ForEach(Array(drink.steps.enumerated()), id: \.offset) { n, s in
                         HStack(alignment: .top, spacing: 12) {
                             NumberBadge(n: n + 1)
@@ -334,6 +337,11 @@ struct HouseDrinkDetail: View {
         .onDisappear { voice.stop() }
         .fullScreenCover(item: $session) { m in SessionView(model: m) }
         .fullScreenCover(item: $talking) { r in TalkToHopeView(request: r) }
+        .fullScreenCover(isPresented: $watching) {
+            DrinkTutorialView(drink: drink,
+                              onRecite: { talking = .recite(drink) },
+                              onBuild: { session = SessionViewModel(plan: .recipe(drink.recipe()), settings: .load(), personalBest: 0) })
+        }
     }
 
     private var hero: some View {

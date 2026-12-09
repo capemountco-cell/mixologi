@@ -78,9 +78,12 @@ final class ShakeSchoolStore {
     }
 
     /// Team leads: render (or re-render) a lesson clip with Seedance.
-    func generate(_ lessonID: String, note: String = "") async {
+    /// Drink tutorial steps pass `extra` (DrinkTutorial.renderFields) so the server can write the overhead shot.
+    func generate(_ lessonID: String, note: String = "", extra: [String: Any] = [:]) async {
+        var body: [String: Any] = ["lesson_id": lessonID, "note": note]
+        body.merge(extra) { a, _ in a }
         do {
-            let r = try await api.call("shake_generate", ["lesson_id": lessonID, "note": note], as: OK.self, timeout: 40)
+            let r = try await api.call("shake_generate", body, as: OK.self, timeout: 40)
             if let e = r.error { error = Self.message(e) } else { error = nil }
         } catch MixologyAPI.APIError.server(let msg) {
             error = Self.message(msg)
@@ -101,6 +104,7 @@ final class ShakeSchoolStore {
         case let c where c.contains("daily_render_limit"): return "That's today's render limit. Try again tomorrow."
         case let c where c.contains("already_rendering"): return "That lesson is already rendering."
         case let c where c.contains("replicate_not_configured"): return "Video rendering isn't set up on the server."
+        case let c where c.contains("replicate_error"): return "The video service refused the render. Check the Replicate account has credit, then try again."
         default: return "The render didn't start. Try again."
         }
     }
