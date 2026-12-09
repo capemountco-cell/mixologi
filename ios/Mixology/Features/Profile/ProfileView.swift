@@ -30,6 +30,9 @@ struct ProfileView: View {
                     Button { talking = .quiz } label: {
                         Label("Talk to Hope", systemImage: "waveform.circle").frame(minHeight: 44)
                     }
+                    NavigationLink { ShakeSchoolView() } label: {
+                        Label("Shake School", systemImage: "figure.strengthtraining.functional").frame(minHeight: 44)
+                    }
                     Button { showChallenges = true } label: {
                         Label("Challenges & badges", systemImage: "rosette").frame(minHeight: 44)
                     }

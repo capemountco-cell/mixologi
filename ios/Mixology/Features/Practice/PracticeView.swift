@@ -14,6 +14,8 @@ struct PracticeView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     header
                     todayCard
+                    NavigationLink { ShakeSchoolView() } label: { ShakeSchoolCard() }
+                        .buttonStyle(.plain)
                     if let acc = stats.recentPourAccuracy {
                         Card {
                             HStack {
