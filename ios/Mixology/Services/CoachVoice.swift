@@ -12,6 +12,10 @@ final class CoachVoice: NSObject {
     private(set) var caption: String = ""
     private(set) var isSpeaking = false
     private(set) var usingFallbackVoice = false
+    /// Paused mid-line: audio holds its place and resumes from there.
+    private(set) var isPaused = false
+    /// Muted: lines still run (captions keep moving) but make no sound.
+    private(set) var isMuted = false
 
     private let api: MixologyAPI
     private var player: AVAudioPlayer?
@@ -48,7 +52,38 @@ final class CoachVoice: NSObject {
         enqueue(clips: [.audio(audio)], priority: priority, text: text)
     }
 
+    func pause() {
+        guard !isPaused else { return }
+        isPaused = true
+        player?.pause()
+        synth.pauseSpeaking(at: .word)
+    }
+
+    func resume() {
+        guard isPaused else { return }
+        isPaused = false
+        if synth.isPaused { synth.continueSpeaking() }
+        else if let player, isSpeaking, !player.isPlaying { player.play() }
+    }
+
+    func setMuted(_ m: Bool) {
+        isMuted = m
+        player?.volume = m ? 0 : 1
+        // The on-device voice can't change volume mid-line, so a muted line just ends.
+        if m, synth.isSpeaking {
+            synth.stopSpeaking(at: .immediate)
+            advance()
+        }
+    }
+
+    /// Say the line again from the start, now.
+    func replay(_ text: String) {
+        isPaused = false
+        say(text, priority: 3)
+    }
+
     func stop() {
+        isPaused = false
         queue.removeAll()
         current.removeAll()
         player?.stop()
@@ -117,8 +152,9 @@ final class CoachVoice: NSObject {
         do {
             let p = try AVAudioPlayer(data: data)
             p.delegate = self
+            p.volume = isMuted ? 0 : 1
             player = p
-            p.play()
+            if !isPaused { p.play() }
             usingFallbackVoice = false
         } catch {
             if let t = fallbackText { speakLocally(t) } else { advance() }
@@ -130,7 +166,9 @@ final class CoachVoice: NSObject {
         let u = AVSpeechUtterance(string: text)
         u.voice = AVSpeechSynthesisVoice(language: "en-US")
         u.rate = 0.52
+        if isMuted { advance(); return }
         synth.speak(u)
+        if isPaused { synth.pauseSpeaking(at: .immediate) }
     }
 
     // MARK: - Cache + network

@@ -67,6 +67,9 @@ struct HouseBookView: View {
                 .padding(.bottom, 20)
             }
             .background(LuxeBackground())
+            .safeAreaInset(edge: .bottom) {
+                HopeDock(id: "book", line: "This is your house book. Tap Study now and I'll quiz you on whatever's due tonight. Tap any drink to hear its spec, or build it with me on camera.")
+            }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $picked) { d in
                 HouseDrinkDetail(drink: d) { study = StudyRequest(drinks: [d], mode: .full) }

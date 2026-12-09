@@ -25,6 +25,12 @@ struct ProfileView: View {
                     Button { showChallenges = true } label: {
                         Label("Challenges & badges", systemImage: "rosette").frame(minHeight: 44)
                     }
+                    Button {
+                        UserDefaults.standard.removeObject(forKey: "hope.heard.book")
+                        UserDefaults.standard.set(false, forKey: SettingsKey.onboarded)
+                    } label: {
+                        Label("Replay Hope's walkthrough", systemImage: "waveform").frame(minHeight: 44)
+                    }
                 }
                 Section("You") {
                     TextField("Name", text: $name).textContentType(.givenName).frame(minHeight: 44)
