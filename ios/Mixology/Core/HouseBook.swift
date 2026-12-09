@@ -354,6 +354,7 @@ enum HouseBook {
             steps: ["Black sugar half rim on the martini glass", "Muddle 3 blackberries in the tin", "Batch, lemon and simple syrup in",
                     "Add ice and shake", "Fine strain into the glass", "2 picked blackberries and a lemon slice on a pick"],
             components: [HouseComponent(name: "Black Sugar", lines: ["Purchased."])],
+            photo: "drink-blackberry-lemondrop",
             flow: [.act("Black sugar half rim on the martini glass"), .act("Muddle 3 blackberries in the tin"), .pours(.tin),
                    .act("Add ice to the tin"), .shake(12), .act("Fine strain into the martini glass"),
                    .act("Garnish: 2 picked blackberries and a lemon slice on a pick")]),

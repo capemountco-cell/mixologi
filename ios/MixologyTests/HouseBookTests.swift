@@ -11,6 +11,7 @@ final class HouseBookTests: XCTestCase {
             XCTAssertFalse(d.steps.isEmpty, d.name)
             XCTAssertFalse(d.glass.isEmpty, d.name)
             XCTAssertFalse(d.ice.isEmpty, d.name)
+            XCTAssertEqual(d.photo, "drink-" + d.id, d.name)
         }
     }
 
