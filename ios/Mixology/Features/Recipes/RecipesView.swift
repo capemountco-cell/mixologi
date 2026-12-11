@@ -16,13 +16,14 @@ struct RecipesView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     PageToggle(page: $page)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(page == .recipes ? "RECIPES" : "BAR SCAN").font(.display(40)).foregroundStyle(Theme.text)
                         Text(page == .recipes ? "Build a drink step by step while Hope measures every pour, shake and stir."
-                             : "Photograph what's on your bar. Hope reads it all and invents a drink from what you have.")
+                             : "Photograph what's on your bar. Hope reads it all and invents three drinks from what you have.")
                             .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.textDim)
                     }
                     if page == .scan {
@@ -32,6 +33,11 @@ struct RecipesView: View {
                     }
                 }
                 .padding(16)
+            }
+            .onChange(of: scan.writing) { _, writing in
+                guard writing || !scan.options.isEmpty else { return }
+                withAnimation(.easeOut(duration: 0.4)) { proxy.scrollTo(BarScanView.optionsAnchor, anchor: .bottom) }
+            }
             }
             .scrollDismissesKeyboard(.interactively)
             .background(LuxeBackground())
@@ -59,26 +65,37 @@ struct RecipesView: View {
                     }
                     .buttonStyle(.plain)
 
-                    let mine = saved.compactMap { s in s.recipe.map { (s, $0) } }
+                    let all = saved.compactMap { s in s.recipe.map { (s, $0) } }
+                    let scanned = all.filter { $0.1.isBarScan }
+                    let mine = all.filter { !$0.1.isBarScan }
+                    if !scanned.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            SectionHeader(title: "Bar Scan creations", trailing: "\(scanned.count)")
+                            Text("Invented from the ingredients on your bar.").font(.system(size: 13)).foregroundStyle(Theme.textDim)
+                        }
+                        ForEach(scanned, id: \.1.id) { row, r in savedRow(row, r) }
+                    }
                     if !mine.isEmpty {
                         SectionHeader(title: "Hope's recipes", trailing: "\(mine.count)")
-                        ForEach(mine, id: \.1.id) { row, r in
-                            Button { picked = r } label: { RecipeRow(recipe: r, best: stats.personalBest(r.id)) }
-                                .buttonStyle(.plain)
-                                .contextMenu {
-                                    Button("Delete", systemImage: "trash", role: .destructive) {
-                                        DrinkPhotoStore.delete(r.photo)
-                                        context.delete(row)
-                                        try? context.save()
-                                    }
-                                }
-                        }
+                        ForEach(mine, id: \.1.id) { row, r in savedRow(row, r) }
                     }
                     SectionHeader(title: "Classics", trailing: "\(RecipeBook.classics.count) drinks")
                     ForEach(RecipeBook.classics) { r in
                         Button { picked = r } label: { RecipeRow(recipe: r, best: stats.personalBest(r.id)) }
                             .buttonStyle(.plain)
                     }
+    }
+
+    private func savedRow(_ row: SavedRecipe, _ r: Recipe) -> some View {
+        Button { picked = r } label: { RecipeRow(recipe: r, best: stats.personalBest(r.id)) }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button("Delete", systemImage: "trash", role: .destructive) {
+                    DrinkPhotoStore.delete(r.photo)
+                    context.delete(row)
+                    try? context.save()
+                }
+            }
     }
 }
 
@@ -142,6 +159,9 @@ struct RecipeRow: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
             VStack(alignment: .leading, spacing: 3) {
                 Text(recipe.name.uppercased()).font(.display(22)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+                if recipe.isBarScan {
+                    Text("Bar Scan · from your bar").capsLabel(Theme.gold, size: 9)
+                }
                 Text(recipe.style).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.textDim)
                 Text("\(recipe.steps.count) steps · \(recipe.measuredSteps) measured · \(Oz.label(recipe.totalOz))")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textFaint)
@@ -187,9 +207,15 @@ struct RecipeDetailSheet: View {
                             .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
                     }
                 }
-                HStack(spacing: 10) {
-                    StatTile(label: "Glass", value: recipe.glass.isEmpty ? "–" : recipe.glass)
+                if recipe.isBarScan {
+                    Text("Bar Scan creation · invented from your ingredients").capsLabel(Theme.gold, size: 10)
+                    GlassRecommendation(pick: GlassGuide.recommend(recipe))
                     StatTile(label: "Garnish", value: recipe.garnish.isEmpty ? "–" : recipe.garnish)
+                } else {
+                    HStack(spacing: 10) {
+                        StatTile(label: "Glass", value: recipe.glass.isEmpty ? "–" : recipe.glass)
+                        StatTile(label: "Garnish", value: recipe.garnish.isEmpty ? "–" : recipe.garnish)
+                    }
                 }
                 SectionHeader(title: "Build", trailing: personalBest > 0 ? "best \(personalBest)" : "")
                 ForEach(Array(recipe.steps.enumerated()), id: \.offset) { i, step in

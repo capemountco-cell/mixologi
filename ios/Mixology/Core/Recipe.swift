@@ -73,6 +73,14 @@ struct Recipe: Codable, Hashable, Identifiable {
     var photo: String?
     var blurb: String?
     var look: String?
+    /// Ice in the serving glass ("none", "king cube", "cubes", "crushed").
+    var ice: String?
+    /// Where the recipe came from; `Recipe.barScanOrigin` for drinks invented from a Bar Scan.
+    var origin: String?
+
+    static let barScanOrigin = "barScan"
+    /// Drinks saved by the first Bar Scan build have no origin but do have a `look`, which only Bar Scan writes.
+    var isBarScan: Bool { origin == Self.barScanOrigin || (origin == nil && look != nil) }
 
     var measuredSteps: Int { steps.filter(\.measured).count }
     var totalOz: Double { steps.filter { $0.kind == .pour }.reduce(0) { $0 + $1.oz } }
@@ -142,12 +150,19 @@ enum RecipeBook {
         }
         guard steps.contains(where: { $0.measured || $0.kind == .pour }) else { return nil }
         return Recipe(id: "ai-" + UUID().uuidString.prefix(8).lowercased(), name: String(name.prefix(40)),
-                      style: String((json["style"] as? String ?? "House recipe").prefix(40)),
+                      style: String(cleanStyle(json["style"] as? String ?? "House recipe").prefix(40)),
                       glass: String((json["glass"] as? String ?? "").prefix(30)),
                       garnish: String((json["garnish"] as? String ?? "").prefix(40)),
                       steps: steps, custom: true,
                       blurb: (json["blurb"] as? String).map { String($0.prefix(160)) }.flatMap { $0.isEmpty ? nil : $0 },
-                      look: (json["look"] as? String).map { String($0.prefix(400)) }.flatMap { $0.isEmpty ? nil : $0 })
+                      look: (json["look"] as? String).map { String($0.prefix(400)) }.flatMap { $0.isEmpty ? nil : $0 },
+                      ice: (json["ice"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(20)) })
+    }
+
+    /// The model sometimes writes the style's middle dot as a stray escape: "Shaken b7 citrus fizz".
+    static func cleanStyle(_ s: String) -> String {
+        s.replacingOccurrences(of: #"\s*(\\?u00b7|\bb7\b)\s*"#, with: " · ", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespaces)
     }
 }
 

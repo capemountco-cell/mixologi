@@ -895,12 +895,17 @@ async function scanIngredients(b: Record<string, unknown>) {
   return json({ ingredients });
 }
 
-const PANTRY_SCHEMA = {
-  name: "pantry_recipe",
-  strict: true,
-  schema: {
-    ...RECIPE_SCHEMA.schema,
-    required: ["name_ideas", ...RECIPE_SCHEMA.schema.required, "blurb", "look"],
+// Keep in step with GlassGuide.catalog in the iOS app (names and US fl oz capacities).
+const GLASSES: Record<string, number> = {
+  "Nick & Nora": 5.5, Coupe: 7, Martini: 8, Flute: 6, Rocks: 10, "Double rocks": 13,
+  Highball: 11, Collins: 14, "Wine glass": 16, "Copper mug": 16,
+};
+const ICE = ["none", "king cube", "cubes", "crushed"];
+
+const PANTRY_DRINK = {
+    type: "object",
+    additionalProperties: false,
+    required: ["name_ideas", ...RECIPE_SCHEMA.schema.required, "ice", "blurb", "look"],
     properties: {
       name_ideas: {
         type: "array",
@@ -909,6 +914,12 @@ const PANTRY_SCHEMA = {
       },
       ...RECIPE_SCHEMA.schema.properties,
       name: { type: "string", description: "A playful 1-4 word house-menu name: a pun, reference or cheeky phrase. Never a list of ingredients." },
+      glass: {
+        type: "string",
+        enum: Object.keys(GLASSES),
+        description: "The glass whose size suits the FINAL volume (pours + dilution + any top-up, plus the ice): it should end up about 80% full.",
+      },
+      ice: { type: "string", enum: ICE, description: "Ice in the serving glass." },
       blurb: { type: "string", description: "One enticing menu line about how it tastes, max 20 words." },
       look: {
         type: "string",
@@ -916,6 +927,17 @@ const PANTRY_SCHEMA = {
           "What the finished drink looks like in the glass, for a photographer: liquid colour and clarity, layers or swirls, foam, ice (king cube, crushed, cubes or none), rim, and exactly how the garnish sits. Max 60 words.",
       },
     },
+};
+
+const PANTRY_SCHEMA = { name: "pantry_recipe", strict: true, schema: PANTRY_DRINK };
+const PANTRY_SET_SCHEMA = {
+  name: "pantry_recipes",
+  strict: true,
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["drinks"],
+    properties: { drinks: { type: "array", items: PANTRY_DRINK, description: "Exactly the number of drinks asked for." } },
   },
 };
 
@@ -933,8 +955,23 @@ Bar Scan rules (these win over the ones above):
   "Elixir", "Bliss". Prefer the joke: twist a famous phrase, song or film title around an ingredient's name.
 - Use ONLY ingredients from the bartender's list, plus ice, water, sugar, salt and soda water. Every pour must name an
   ingredient from the list. Use at least two listed ingredients, and build around the most interesting ones.
-- Glass and garnish must also come from what is on hand (a fruit slice, a herb sprig, a peel, a dusting of something listed).
+- Garnish must come from what is on hand (a fruit slice, a herb sprig, a peel, a dusting of something listed).
+- Pick the glass for the volume: Nick & Nora 5.5 oz, Coupe 7, Martini 8, Flute 6 (served up, no ice); Rocks 10,
+  Double rocks 13, Highball 11, Collins 14, Wine glass 16, Copper mug 16. Shaking adds about 25% water to the still
+  ingredients, stirring 20%; soda and bubbles go in after and add none.
+  Ice takes room: a glass of cubes or crushed ice holds only about 60% of its size in liquid, a king cube about 3 oz less.
+  Aim for the finished drink to sit about 80% full, never overflowing and never a sad half-glass.
+- Write style with a middle dot, e.g. "Shaken · sour".
 - If they asked for a style or mood, follow it as far as the ingredients allow.`;
+
+function cleanDrink(d: Record<string, unknown>) {
+  if (!d?.name || !Array.isArray(d.steps)) return null;
+  // The model sometimes writes the middle dot as a stray escape ("Shaken b7 sour").
+  d.style = String(d.style ?? "").replace(/\s*(?:\\?u00b7|\bb7\b)\s*/gi, " · ").trim();
+  for (const s of d.steps as Record<string, unknown>[]) if (typeof s?.oz === "number") s.ml = Math.round(s.oz * 29.5735 * 10) / 10;
+  if (typeof d.glass === "string" && GLASSES[d.glass]) d.glass_oz = GLASSES[d.glass];
+  return d;
+}
 
 async function pantryRecipe(b: Record<string, unknown>) {
   const device = deviceOf(b);
@@ -944,7 +981,8 @@ async function pantryRecipe(b: Record<string, unknown>) {
   const ingredients = (Array.isArray(b.ingredients) ? b.ingredients : []).slice(0, 80).map((x) => str(x, 40).trim()).filter(Boolean);
   if (ingredients.length < 2) return json({ error: "Hope needs at least two ingredients to work with." }, 400);
   const mood = str(b.request, 200).trim();
-  const avoid = (Array.isArray(b.avoid) ? b.avoid : []).slice(0, 20).map((x) => str(x, 40).trim()).filter(Boolean);
+  const avoid = (Array.isArray(b.avoid) ? b.avoid : []).slice(0, 30).map((x) => str(x, 40).trim()).filter(Boolean);
+  const count = Math.min(3, Math.max(1, clampInt(b.count ?? 1, 1, 3)));
   if (!(await bump(device))) return json({ error: "Daily AI limit reached, try again tomorrow." }, 429);
   const r = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
@@ -952,8 +990,8 @@ async function pantryRecipe(b: Record<string, unknown>) {
     body: JSON.stringify({
       model: OPENAI_MODEL,
       temperature: 0.9,
-      max_tokens: 1100,
-      response_format: { type: "json_schema", json_schema: PANTRY_SCHEMA },
+      max_tokens: 1300 * count,
+      response_format: { type: "json_schema", json_schema: count > 1 ? PANTRY_SET_SCHEMA : PANTRY_SCHEMA },
       messages: [
         { role: "system", content: PANTRY_SYSTEM },
         {
@@ -961,17 +999,24 @@ async function pantryRecipe(b: Record<string, unknown>) {
           content:
             `On hand: ${ingredients.join(", ")}.` +
             (mood ? `\nThey'd like: ${mood}.` : "") +
-            (avoid.length ? `\nDon't repeat these drinks they've already seen: ${avoid.join(", ")}.` : ""),
+            (avoid.length ? `\nDon't repeat these drinks they've already seen: ${avoid.join(", ")}.` : "") +
+            (count > 1
+              ? `\nGive ${count} clearly different drinks: vary the base, the style (e.g. one shaken sour, one stirred or built ` +
+                `spirit-forward, one long highball or spritz) and the glass, as far as the ingredients allow.`
+              : ""),
         },
       ],
     }),
   });
   const raw = await r.text();
   if (!r.ok) return json({ error: "Hope couldn't come up with a drink right now.", status: r.status }, 502);
-  const recipe = JSON.parse(JSON.parse(raw)?.choices?.[0]?.message?.content ?? "{}");
-  if (!recipe?.name || !Array.isArray(recipe.steps)) return json({ error: "Hope couldn't come up with a drink right now." }, 502);
-  for (const s of recipe.steps) if (typeof s?.oz === "number") s.ml = Math.round(s.oz * 29.5735 * 10) / 10;
-  return json({ recipe });
+  const out = JSON.parse(JSON.parse(raw)?.choices?.[0]?.message?.content ?? "{}");
+  const drinks = (count > 1 ? (Array.isArray(out.drinks) ? out.drinks : []) : [out])
+    .map(cleanDrink)
+    .filter(Boolean)
+    .slice(0, count);
+  if (!drinks.length) return json({ error: "Hope couldn't come up with a drink right now." }, 502);
+  return json(count > 1 ? { recipes: drinks } : { recipe: drinks[0] });
 }
 
 const HOUSE_PHOTO_STYLE =
@@ -993,6 +1038,8 @@ async function drinkImage(b: Record<string, unknown>) {
   if (!(await bump(device))) return json({ error: "Daily AI limit reached, try again tomorrow." }, 429);
   const glass = str(b.glass, 40).trim();
   const garnish = str(b.garnish, 60).trim();
+  const ice = str(b.ice, 30).trim();
+  const fill = str(b.fill, 160).trim();
   const ingredients = (Array.isArray(b.ingredients) ? b.ingredients : []).slice(0, 12).map((x) => str(x, 60).trim()).filter(Boolean);
   const refs = jpegs(b.references, 4, 600_000);
   const prompt =
@@ -1001,6 +1048,8 @@ async function drinkImage(b: Record<string, unknown>) {
     (ingredients.length ? `, made with ${ingredients.join(", ")}` : "") +
     `. ${look}` +
     (garnish ? ` Garnish: ${garnish}.` : "") +
+    (ice ? ` Ice in the glass: ${ice === "none" ? "none, served up" : ice}.` : "") +
+    (fill ? ` Liquid level: ${fill}; the volume must look right for that glass.` : "") +
     ` ${HOUSE_PHOTO_STYLE}`;
 
   const call = (model: string) => {

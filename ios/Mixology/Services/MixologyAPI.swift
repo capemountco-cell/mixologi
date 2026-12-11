@@ -115,26 +115,34 @@ struct MixologyAPI {
         return try await send(makeRequest(action: "scan_ingredients", body: body, timeout: 60), as: Reply.self).ingredients
     }
 
-    /// Hope invents an original drink from what's on hand.
-    func pantryRecipe(ingredients: [String], request: String, avoid: [String]) async throws -> Recipe {
+    /// Hope invents `count` different original drinks from what's on hand.
+    func pantryRecipes(ingredients: [String], request: String, avoid: [String], count: Int = 3) async throws -> [Recipe] {
         let req = try makeRequest(action: "pantry_recipe",
-                                  body: ["ingredients": ingredients, "request": request, "avoid": avoid], timeout: 45)
+                                  body: ["ingredients": ingredients, "request": request, "avoid": avoid, "count": count], timeout: 60)
         let (data, resp) = try await session.data(for: req)
         let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw APIError.server(obj["error"] as? String ?? "Hope couldn't come up with a drink right now.")
         }
-        guard let r = obj["recipe"] as? [String: Any], let recipe = RecipeBook.fromAI(r) else {
-            throw APIError.server("That drink didn't come back in a shape I can coach. Try again.")
+        let raw = (obj["recipes"] as? [[String: Any]]) ?? [obj["recipe"] as? [String: Any]].compactMap { $0 }
+        let recipes = raw.compactMap(RecipeBook.fromAI).map { r -> Recipe in
+            var r = GlassGuide.apply(r)
+            r.origin = Recipe.barScanOrigin
+            return r
         }
-        return recipe
+        guard !recipes.isEmpty else {
+            throw APIError.server("Those drinks didn't come back in a shape I can coach. Try again.")
+        }
+        return recipes
     }
 
     /// Renders the drink's photo in the house-book style. `references` are JPEGs of house photos.
     func drinkImage(for r: Recipe, references: [Data]) async throws -> Data {
         struct Reply: Decodable { var jpeg_base64: String }
         let pours = r.steps.filter { $0.kind == .pour }.map(\.ingredient)
-        let body: [String: Any] = ["name": r.name, "glass": r.glass, "garnish": r.garnish, "look": r.look ?? r.style,
+        let pick = GlassGuide.recommend(r)
+        let body: [String: Any] = ["name": r.name, "glass": pick.glass.name, "garnish": r.garnish, "look": r.look ?? r.style,
+                                   "ice": pick.ice.rawValue, "fill": pick.fillPhrase,
                                    "ingredients": pours, "references": references.map { $0.base64EncodedString() }]
         let reply = try await send(makeRequest(action: "drink_image", body: body, timeout: 150), as: Reply.self)
         guard let data = Data(base64Encoded: reply.jpeg_base64) else { throw APIError.badResponse }

@@ -9,12 +9,23 @@ struct ScanPhoto: Identifiable {
     let thumb: UIImage?
 }
 
+/// One of the three drinks a Bar Scan offers, with its house-style photo once it's rendered.
+struct DrinkOption: Identifiable {
+    var recipe: Recipe
+    var photo: UIImage?
+    var rendering = false
+    var photoError: String?
+    var id: String { recipe.id }
+    var glass: GlassGuide.Pick { GlassGuide.recommend(recipe) }
+}
+
 /// Drives Bar Scan: rapid photos of what's on the bar, Hope reading them in batches as they come in,
-/// then an original drink and its house-style photo.
+/// then three original drinks, each with its house-style photo, to swipe through and save.
 @MainActor
 @Observable
 final class BarScanModel {
-    enum Phase: Equatable { case idle, writing, styling, done }
+    /// Drinks offered per round.
+    static let optionCount = 3
 
     let camera = BurstCamera()
     var authorized = BurstCameraAccess.authorized
@@ -32,13 +43,14 @@ final class BarScanModel {
     }
 
     var mood = ""
-    var phase: Phase = .idle
-    var drink: Recipe?
-    var drinkPhoto: UIImage?
+    var writing = false
+    var options: [DrinkOption] = []
+    /// The option the carousel is showing.
+    var selected: String?
     var drinkError: String?
-    var photoError: String?
     private var made: [String] = []
-    private var row: SavedRecipe?
+    /// Options the bartender saved to Recipes, by recipe id.
+    private var rows: [String: SavedRecipe] = [:]
     private var lastShot = Date.distantPast
     private var configured = false
 
@@ -47,7 +59,7 @@ final class BarScanModel {
     var unread: Int { photos.count - readCount - reading }
     var isReading: Bool { reading > 0 || unread > 0 }
     var full: Bool { photos.count >= BarScan.maxPhotos }
-    var canCreate: Bool { ingredients.count >= 2 && !isReading && phase != .writing && phase != .styling }
+    var canCreate: Bool { ingredients.count >= 2 && !isReading && !writing }
 
     init() {
         camera.onPhoto = { [weak self] jpeg in self?.add(jpeg) }
@@ -139,50 +151,76 @@ final class BarScanModel {
         }
     }
 
-    // MARK: The drink
+    // MARK: The drinks
 
     func create(_ context: ModelContext) async {
         guard canCreate else { return }
         drinkError = nil
-        photoError = nil
-        drinkPhoto = nil
-        withAnimation { phase = .writing }
+        withAnimation { writing = true }
+        defer { withAnimation { writing = false } }
         do {
-            let r = try await api.pantryRecipe(ingredients: ingredients.map(\.name), request: mood, avoid: made)
-            made.append(r.name)
-            let saved = SavedRecipe(r)
-            context.insert(saved)
-            try? context.save()
-            row = saved
-            withAnimation { drink = r }
-            await render(context)
+            let recipes = try await api.pantryRecipes(ingredients: ingredients.map(\.name), request: mood, avoid: made,
+                                                      count: Self.optionCount)
+            made.append(contentsOf: recipes.map(\.name))
+            // Photos of the last round's drinks that weren't saved aren't needed any more.
+            for o in options where !isSaved(o.id) { DrinkPhotoStore.delete(o.recipe.photo) }
+            withAnimation(.easeOut(duration: 0.3)) {
+                options = recipes.map { DrinkOption(recipe: $0) }
+                selected = options.first?.id
+            }
+            for r in recipes { Task { await render(r.id, context) } }
         } catch {
             drinkError = error.localizedDescription
-            withAnimation { phase = drink == nil ? .idle : .done }
         }
     }
 
-    /// Photographs the current drink in the house style and stores the shot with the saved recipe.
-    func render(_ context: ModelContext) async {
-        guard var r = drink else { return }
-        photoError = nil
-        withAnimation { phase = .styling }
-        let refs = BarScan.references(forGlass: r.glass).compactMap(BurstCamera.reference)
+    /// Photographs one option in the house style, filled to its glass, and keeps the shot with it (and its saved copy).
+    func render(_ id: String, _ context: ModelContext) async {
+        guard let i = options.firstIndex(where: { $0.id == id }) else { return }
+        options[i].rendering = true
+        options[i].photoError = nil
+        let recipe = options[i].recipe
+        let refs = BarScan.references(forGlass: recipe.glass).compactMap(BurstCamera.reference)
         do {
-            let jpeg = try await api.drinkImage(for: r, references: refs)
-            if let file = DrinkPhotoStore.save(jpeg, for: r.id) {
-                r.photo = file
-                drink = r
-                if let row {
-                    row.data = (try? JSONEncoder().encode(r)) ?? row.data
-                    try? context.save()
-                }
+            let jpeg = try await api.drinkImage(for: recipe, references: refs)
+            let file = DrinkPhotoStore.save(jpeg, for: id)
+            guard let j = options.firstIndex(where: { $0.id == id }) else {
+                DrinkPhotoStore.delete(file) // a newer round replaced it
+                return
             }
-            withAnimation(.easeOut(duration: 0.5)) { drinkPhoto = UIImage(data: jpeg) }
+            options[j].recipe.photo = file
+            options[j].rendering = false
+            withAnimation(.easeOut(duration: 0.5)) { options[j].photo = UIImage(data: jpeg) }
+            if let row = liveRow(id) {
+                row.data = (try? JSONEncoder().encode(options[j].recipe)) ?? row.data
+                try? context.save()
+            }
         } catch {
-            photoError = error.localizedDescription
+            guard let j = options.firstIndex(where: { $0.id == id }) else { return }
+            options[j].rendering = false
+            options[j].photoError = error.localizedDescription
         }
-        withAnimation { phase = .done }
+    }
+
+    private func liveRow(_ id: String) -> SavedRecipe? {
+        guard let r = rows[id], r.modelContext != nil, !r.isDeleted else { return nil }
+        return r
+    }
+
+    func isSaved(_ id: String) -> Bool { liveRow(id) != nil }
+
+    /// Saves the option to Recipes (under Bar Scan creations), or takes it back out.
+    func toggleSave(_ id: String, _ context: ModelContext) {
+        if let row = liveRow(id) {
+            context.delete(row)
+            rows[id] = nil
+        } else if let o = options.first(where: { $0.id == id }) {
+            let row = SavedRecipe(o.recipe)
+            context.insert(row)
+            rows[id] = row
+        }
+        try? context.save()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 }
 
@@ -208,7 +246,7 @@ struct BarScanView: View {
             shelf
             moodPicker
             createButton
-            if model.drink != nil || model.phase == .writing { result }
+            if !model.options.isEmpty || model.writing { carousel.id(BarScanView.optionsAnchor) }
         }
         .task { await model.appear() }
         .onDisappear { stopBurst(); model.disappear() }
@@ -408,7 +446,7 @@ struct BarScanView: View {
     }
 
     @ViewBuilder private var createButton: some View {
-        PrimaryButton(title: model.drink == nil ? "Create my drink" : "Another drink", symbol: "sparkles") {
+        PrimaryButton(title: model.options.isEmpty ? "Create 3 drinks" : "3 more drinks", symbol: "sparkles") {
             typing = false
             Task { await model.create(context) }
         }
@@ -422,27 +460,73 @@ struct BarScanView: View {
         }
     }
 
-    // MARK: Result
+    // MARK: The three drinks
 
-    private var result: some View {
-        VStack(alignment: .leading, spacing: 0) {
+    static let optionsAnchor = "barscan-options"
+
+    private var carousel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: model.writing ? "Inventing" : "Your drinks",
+                          trailing: model.writing ? "" : "\(position) of \(model.options.count) · swipe")
+            if model.writing {
+                placeholder
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(model.options) { o in
+                            optionCard(o)
+                                .containerRelativeFrame(.horizontal) { w, _ in w - 28 }
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.viewAligned)
+                .scrollPosition(id: $model.selected)
+                .scrollClipDisabled()
+                dots
+            }
+        }
+    }
+
+    private var position: Int { (model.options.firstIndex { $0.id == model.selected } ?? 0) + 1 }
+
+    private var dots: some View {
+        HStack(spacing: 6) {
+            ForEach(model.options) { o in
+                Capsule().fill(o.id == model.selected ? Theme.gold : Theme.chip)
+                    .frame(width: o.id == model.selected ? 18 : 6, height: 6)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .animation(.easeOut(duration: 0.2), value: model.selected)
+        .accessibilityHidden(true)
+    }
+
+    private var placeholder: some View {
+        VStack(spacing: 12) {
+            ProgressView().tint(Theme.gold)
+            Text("Hope is inventing three drinks…").capsLabel(Theme.textDim, size: 10)
+        }
+        .frame(maxWidth: .infinity).aspectRatio(1.2, contentMode: .fit)
+        .glass(Theme.radius + 6)
+    }
+
+    private func optionCard(_ o: DrinkOption) -> some View {
+        let d = o.recipe
+        let pick = o.glass
+        let saved = model.isSaved(o.id)
+        return VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomLeading) {
                 Group {
-                    if let img = model.drinkPhoto {
+                    if let img = o.photo {
                         Image(uiImage: img).resizable().scaledToFill().transition(.opacity)
                     } else {
                         ZStack {
                             LinearGradient(colors: [Theme.panelRaised, Theme.bg], startPoint: .top, endPoint: .bottom)
                             VStack(spacing: 12) {
-                                if model.phase == .writing || model.phase == .styling {
-                                    ProgressView().tint(Theme.gold)
-                                } else {
-                                    Image(systemName: "wineglass").font(.system(size: 40, weight: .ultraLight)).foregroundStyle(Theme.gold)
-                                }
-                                Text(model.phase == .writing ? "Hope is inventing your drink…"
-                                     : model.phase == .styling ? "Hope is styling the shot…"
-                                     : "No photo yet")
-                                    .capsLabel(Theme.textDim, size: 10)
+                                if o.rendering { ProgressView().tint(Theme.gold) }
+                                else { Image(systemName: "wineglass").font(.system(size: 40, weight: .ultraLight)).foregroundStyle(Theme.gold) }
+                                Text(o.rendering ? "Styling the shot…" : "No photo yet").capsLabel(Theme.textDim, size: 10)
                             }
                         }
                     }
@@ -450,38 +534,167 @@ struct BarScanView: View {
                 .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit).clipped()
                 LinearGradient(colors: [.clear, .black.opacity(0.5), Theme.panel], startPoint: .center, endPoint: .bottom)
                     .allowsHitTesting(false)
-                if let d = model.drink {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Bar Scan original").capsLabel(Theme.gold, size: 10)
-                        Text(d.name).font(.display(34)).foregroundStyle(Theme.text)
-                            .lineLimit(2).minimumScaleFactor(0.7)
-                    }
-                    .padding(18)
-                }
-            }
-            if let d = model.drink {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let b = d.blurb {
-                        Text(b).font(.system(size: 15, weight: .light)).foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Text([d.style, d.glass, Oz.label(d.totalOz)].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.system(size: 13)).foregroundStyle(Theme.textDim)
-                    if let e = model.photoError {
-                        HStack {
-                            Text(e).font(.system(size: 13)).foregroundStyle(Theme.pink)
-                            Spacer()
-                            Button("Retry photo") { Task { await model.render(context) } }
-                                .font(.caps(10)).tracking(2).foregroundStyle(Theme.gold).frame(minHeight: 44)
-                        }
-                    }
-                    PrimaryButton(title: "Open recipe", symbol: "wineglass") { onOpen(d) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Bar Scan original").capsLabel(Theme.gold, size: 10)
+                    Text(d.name).font(.display(32)).foregroundStyle(Theme.text).lineLimit(2).minimumScaleFactor(0.7)
                 }
                 .padding(18)
             }
+            VStack(alignment: .leading, spacing: 12) {
+                if let b = d.blurb {
+                    Text(b).font(.system(size: 15, weight: .light)).foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                GlassRecommendation(pick: pick)
+                Text([d.style, "\(Oz.label(d.totalOz)) poured"].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.system(size: 13)).foregroundStyle(Theme.textDim)
+                if let e = o.photoError {
+                    HStack {
+                        Text(e).font(.system(size: 13)).foregroundStyle(Theme.pink)
+                        Spacer()
+                        Button("Retry photo") { Task { await model.render(o.id, context) } }
+                            .font(.caps(10)).tracking(2).foregroundStyle(Theme.gold).frame(minHeight: 44)
+                    }
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 10) {
+                    Button { model.toggleSave(o.id, context) } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: saved ? "bookmark.fill" : "bookmark").font(.system(size: 14, weight: .light))
+                            Text(saved ? "Saved" : "Save").font(.caps(12)).tracking(2).textCase(.uppercase)
+                        }
+                        .foregroundStyle(saved ? Color.black : Theme.text)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .background(Capsule().fill(saved ? Theme.gold : Theme.panelRaised))
+                        .overlay(Capsule().stroke(Theme.gold.opacity(saved ? 0 : 0.34)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(saved ? "Saved to Recipes" : "Save to Recipes")
+                    .accessibilityHint(saved ? "Removes it from Bar Scan creations" : "Adds it to Bar Scan creations in Recipes")
+                    Button { onOpen(o.recipe) } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "wineglass").font(.system(size: 14, weight: .light))
+                            Text("Recipe").font(.caps(12)).tracking(2).textCase(.uppercase)
+                        }
+                        .foregroundStyle(Theme.text)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .background(Capsule().fill(Theme.panelRaised))
+                        .overlay(Capsule().stroke(Theme.stroke))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(18)
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .glass(Theme.radius + 6)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius + 6, style: .continuous))
+    }
+}
+
+/// The recommended glass, drawn filled to where the drink will sit, with its size and how full it gets.
+struct GlassRecommendation: View {
+    let pick: GlassGuide.Pick
+    var body: some View {
+        HStack(spacing: 12) {
+            GlassFillGauge(glass: pick.glass, fill: pick.fill, iced: pick.ice != .none)
+                .frame(width: 34, height: 46)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Recommended glass").capsLabel(Theme.textFaint, size: 9)
+                Text(pick.label).font(.system(size: 14)).foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("About \(Oz.label(pick.liquidOz)) in the glass after dilution")
+                    .font(.system(size: 12)).foregroundStyle(Theme.textDim)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.panelRaised))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A small line drawing of the glass with its liquid level.
+struct GlassFillGauge: View {
+    let glass: GlassGuide.Glass
+    let fill: Double
+    var iced = false
+
+    private enum Kind { case coupe, martini, flute, nick, rocks, tall, wine, mug }
+    private var kind: Kind {
+        switch glass.name {
+        case "Coupe": return .coupe
+        case "Martini": return .martini
+        case "Flute": return .flute
+        case "Nick & Nora": return .nick
+        case "Highball", "Collins": return .tall
+        case "Wine glass": return .wine
+        case "Copper mug": return .mug
+        default: return .rocks
+        }
+    }
+
+    var body: some View {
+        Canvas { ctx, size in
+            let (bowl, stem) = shape(in: CGRect(origin: .zero, size: size))
+            let level = min(max(fill, 0), 1)
+            let b = bowl.boundingRect
+            let liquid = CGRect(x: b.minX, y: b.maxY - b.height * level, width: b.width, height: b.height * level)
+            ctx.drawLayer { layer in
+                layer.clip(to: bowl)
+                layer.fill(Path(liquid), with: .color(Theme.gold.opacity(0.75)))
+                if iced {
+                    let cube = min(b.width, b.height) * 0.32
+                    for (dx, dy) in [(0.18, 0.62), (0.5, 0.42), (0.3, 0.2)] {
+                        let r = CGRect(x: b.minX + b.width * dx, y: b.minY + b.height * dy, width: cube, height: cube)
+                        layer.stroke(Path(roundedRect: r, cornerRadius: 2), with: .color(.white.opacity(0.55)), lineWidth: 0.8)
+                    }
+                }
+            }
+            ctx.stroke(bowl, with: .color(Theme.text.opacity(0.8)), lineWidth: 1)
+            ctx.stroke(stem, with: .color(Theme.text.opacity(0.8)), lineWidth: 1)
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// The bowl (what holds liquid) and the stem/foot lines, in `r`.
+    private func shape(in r: CGRect) -> (Path, Path) {
+        var bowl = Path(), stem = Path()
+        let w = r.width, h = r.height, x = r.minX, y = r.minY
+        func stemmed(_ bowlBottom: CGFloat) {
+            stem.move(to: CGPoint(x: x + w / 2, y: bowlBottom)); stem.addLine(to: CGPoint(x: x + w / 2, y: y + h))
+            stem.move(to: CGPoint(x: x + w * 0.22, y: y + h)); stem.addLine(to: CGPoint(x: x + w * 0.78, y: y + h))
+        }
+        switch kind {
+        case .coupe:
+            bowl.move(to: CGPoint(x: x, y: y + h * 0.15))
+            bowl.addQuadCurve(to: CGPoint(x: x + w, y: y + h * 0.15), control: CGPoint(x: x + w / 2, y: y + h * 0.85))
+            bowl.closeSubpath(); stemmed(y + h * 0.5)
+        case .martini:
+            bowl.move(to: CGPoint(x: x, y: y + h * 0.1)); bowl.addLine(to: CGPoint(x: x + w, y: y + h * 0.1))
+            bowl.addLine(to: CGPoint(x: x + w / 2, y: y + h * 0.55)); bowl.closeSubpath(); stemmed(y + h * 0.55)
+        case .nick:
+            bowl.move(to: CGPoint(x: x + w * 0.15, y: y + h * 0.08))
+            bowl.addLine(to: CGPoint(x: x + w * 0.85, y: y + h * 0.08))
+            bowl.addQuadCurve(to: CGPoint(x: x + w * 0.15, y: y + h * 0.08), control: CGPoint(x: x + w / 2, y: y + h * 0.9))
+            bowl.closeSubpath(); stemmed(y + h * 0.5)
+        case .flute:
+            bowl.addRoundedRect(in: CGRect(x: x + w * 0.32, y: y, width: w * 0.36, height: h * 0.68),
+                                cornerSize: CGSize(width: w * 0.16, height: w * 0.16))
+            stemmed(y + h * 0.68)
+        case .wine:
+            bowl.addEllipse(in: CGRect(x: x + w * 0.1, y: y - h * 0.1, width: w * 0.8, height: h * 0.7))
+            bowl = bowl.intersection(Path(CGRect(x: x, y: y + h * 0.05, width: w, height: h)))
+            stemmed(y + h * 0.6)
+        case .tall:
+            bowl.addRoundedRect(in: CGRect(x: x + w * 0.24, y: y, width: w * 0.52, height: h), cornerSize: CGSize(width: 3, height: 3))
+        case .mug:
+            bowl.addRoundedRect(in: CGRect(x: x + w * 0.1, y: y + h * 0.15, width: w * 0.65, height: h * 0.85), cornerSize: CGSize(width: 4, height: 4))
+            stem.addRoundedRect(in: CGRect(x: x + w * 0.72, y: y + h * 0.35, width: w * 0.24, height: h * 0.4), cornerSize: CGSize(width: 5, height: 5))
+        case .rocks:
+            bowl.addRoundedRect(in: CGRect(x: x + w * 0.08, y: y + h * 0.3, width: w * 0.84, height: h * 0.7), cornerSize: CGSize(width: 3, height: 3))
+        }
+        return (bowl, stem)
     }
 }
 
