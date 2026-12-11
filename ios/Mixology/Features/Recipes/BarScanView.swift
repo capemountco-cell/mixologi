@@ -464,6 +464,9 @@ struct BarScanView: View {
     // MARK: The three drinks
 
     static let optionsAnchor = "barscan-options"
+    /// Space each side of the centred card; neighbours show `cardInset - cardGap` points.
+    static let cardInset: CGFloat = 30
+    static let cardGap: CGFloat = 12
 
     private var carousel: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -473,17 +476,20 @@ struct BarScanView: View {
                 placeholder
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) {
+                    LazyHStack(spacing: Self.cardGap) {
                         ForEach(model.options) { o in
                             optionCard(o)
-                                .containerRelativeFrame(.horizontal) { w, _ in w - 28 }
+                                // Full width of the scroll view minus its side margins, so the snapped card sits dead centre.
+                                .containerRelativeFrame(.horizontal)
                         }
                     }
                     .scrollTargetLayout()
                 }
+                .contentMargins(.horizontal, Self.cardInset, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
                 .scrollPosition(id: $model.selected)
-                .scrollClipDisabled()
+                // Run the carousel to the screen edges (the page has 16 pt padding) so neighbours peek in on both sides.
+                .padding(.horizontal, -16)
                 dots
             }
         }
@@ -518,7 +524,8 @@ struct BarScanView: View {
         let saved = model.isSaved(o.id)
         return VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomLeading) {
-                Group {
+                // A square the full width of the card, with the photo filling it edge to edge.
+                Color.clear.aspectRatio(1, contentMode: .fit).overlay {
                     if let img = o.photo {
                         Image(uiImage: img).resizable().scaledToFill().transition(.opacity)
                     } else {
@@ -532,7 +539,7 @@ struct BarScanView: View {
                         }
                     }
                 }
-                .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit).clipped()
+                .clipped()
                 LinearGradient(colors: [.clear, .black.opacity(0.5), Theme.panel], startPoint: .center, endPoint: .bottom)
                     .allowsHitTesting(false)
                 VStack(alignment: .leading, spacing: 4) {

@@ -134,9 +134,11 @@ struct RecipePhoto: View {
     let recipe: Recipe
     @State private var image: UIImage?
     var body: some View {
-        ZStack {
+        // Takes the size it's given and fills it, cropping the photo rather than leaving gaps.
+        Color.clear.overlay {
             if let image { Image(uiImage: image).resizable().scaledToFill() }
         }
+        .clipped()
         .task(id: "\(recipe.photo ?? "")|\(recipe.photoURL ?? "")") {
             image = await DrinkPhotoStore.photo(for: recipe).flatMap(UIImage.init(data:))
         }
