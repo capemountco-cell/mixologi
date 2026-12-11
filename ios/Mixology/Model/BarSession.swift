@@ -63,5 +63,9 @@ final class SavedRecipe {
         createdAt = Date()
     }
 
-    var recipe: Recipe? { try? JSONDecoder().decode(Recipe.self, from: data) }
+    var recipe: Recipe? {
+        guard var r = try? JSONDecoder().decode(Recipe.self, from: data) else { return nil }
+        r.style = RecipeBook.cleanStyle(r.style) // older saves kept the "b7" escape
+        return r
+    }
 }

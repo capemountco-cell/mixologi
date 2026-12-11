@@ -131,15 +131,14 @@ struct PageToggle: View {
 
 /// A Bar Scan drink's generated photo, or nil when the recipe has none.
 struct RecipePhoto: View {
-    let file: String?
+    let recipe: Recipe
     @State private var image: UIImage?
     var body: some View {
-        Group {
+        ZStack {
             if let image { Image(uiImage: image).resizable().scaledToFill() }
         }
-        .task(id: file) {
-            guard let file else { image = nil; return }
-            image = await Task.detached { DrinkPhotoStore.load(file).flatMap(UIImage.init(data:)) }.value
+        .task(id: "\(recipe.photo ?? "")|\(recipe.photoURL ?? "")") {
+            image = await DrinkPhotoStore.photo(for: recipe).flatMap(UIImage.init(data:))
         }
     }
 }
@@ -153,7 +152,7 @@ struct RecipeRow: View {
                 RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.panelRaised)
                 Image(systemName: recipe.style.lowercased().contains("stir") ? "wineglass" : "wineglass.fill")
                     .font(.brand(22, .regular)).foregroundStyle(Theme.cyan)
-                if recipe.photo != nil { RecipePhoto(file: recipe.photo) }
+                if recipe.photo != nil || recipe.photoURL != nil { RecipePhoto(recipe: recipe) }
             }
             .frame(width: 52, height: 52)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
@@ -186,18 +185,42 @@ struct RecipeDetailSheet: View {
     let recipe: Recipe
     let personalBest: Int
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
     @State private var session: SessionViewModel?
+    /// The recipe with a photo it got back while the sheet was open.
+    @State private var healed: Recipe?
+    @State private var healing = false
+    @State private var healError: String?
+
+    private var shown: Recipe { healed ?? recipe }
+    private var needsPhoto: Bool { recipe.isBarScan && shown.photo == nil && shown.photoURL == nil }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Capsule().fill(Theme.chip).frame(width: 40, height: 5).frame(maxWidth: .infinity)
-                if recipe.photo != nil {
-                    RecipePhoto(file: recipe.photo)
-                        .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
-                        .background(Theme.panel)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius + 6, style: .continuous))
-                        .accessibilityHidden(true)
+                if shown.photo != nil || shown.photoURL != nil || healing || healError != nil {
+                    ZStack {
+                        Theme.panel
+                        if healing {
+                            VStack(spacing: 10) {
+                                ProgressView().tint(Theme.gold)
+                                Text("Bringing back the photo…").capsLabel(Theme.textDim, size: 10)
+                            }
+                        } else if let healError {
+                            VStack(spacing: 10) {
+                                Text(healError).font(.system(size: 13)).foregroundStyle(Theme.pink).multilineTextAlignment(.center)
+                                Button("Try again") { Task { await heal() } }
+                                    .font(.caps(10)).tracking(2).foregroundStyle(Theme.gold).frame(minHeight: 44)
+                            }
+                            .padding(20)
+                        } else {
+                            RecipePhoto(recipe: shown)
+                        }
+                    }
+                    .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radius + 6, style: .continuous))
+                    .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(recipe.name.uppercased()).font(.display(38)).foregroundStyle(Theme.text)
@@ -242,8 +265,33 @@ struct RecipeDetailSheet: View {
             .padding(20)
         }
         .background(LuxeBackground())
+        .task { if needsPhoto { await heal() } }
         .presentationDetents([.large])
         .fullScreenCover(item: $session, onDismiss: { dismiss() }) { m in SessionView(model: m) }
+    }
+
+    /// A saved Bar Scan drink without a photo (the first build could lose it) gets one back: the server returns a
+    /// photo it already has for the drink, or renders a new one, and it's stored with the saved recipe.
+    private func heal() async {
+        guard !healing else { return }
+        healing = true
+        healError = nil
+        defer { healing = false }
+        let refs = BarScan.references(forGlass: recipe.glass).compactMap(BurstCamera.reference)
+        do {
+            let (jpeg, url) = try await MixologyAPI().drinkImage(for: recipe, references: refs, restore: true)
+            var r = recipe
+            r.photo = DrinkPhotoStore.save(jpeg, for: r.id)
+            r.photoURL = url
+            let id = r.id
+            if let row = try? context.fetch(FetchDescriptor<SavedRecipe>(predicate: #Predicate { $0.id == id })).first {
+                row.data = (try? JSONEncoder().encode(r)) ?? row.data
+                try? context.save()
+            }
+            withAnimation(.easeOut(duration: 0.4)) { healed = r }
+        } catch {
+            healError = error.localizedDescription
+        }
     }
 }
 

@@ -71,6 +71,8 @@ struct Recipe: Codable, Hashable, Identifiable {
     /// Bar Scan extras; optional so older saved recipes still decode.
     /// `photo` is a file in DrinkPhotoStore, `look` is how the drink looks (what the photo was rendered from).
     var photo: String?
+    /// The same photo kept on the server, so it can be fetched again if the local file is ever lost.
+    var photoURL: String?
     var blurb: String?
     var look: String?
     /// Ice in the serving glass ("none", "king cube", "cubes", "crushed").

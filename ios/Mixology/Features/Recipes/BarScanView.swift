@@ -182,13 +182,14 @@ final class BarScanModel {
         let recipe = options[i].recipe
         let refs = BarScan.references(forGlass: recipe.glass).compactMap(BurstCamera.reference)
         do {
-            let jpeg = try await api.drinkImage(for: recipe, references: refs)
+            let (jpeg, url) = try await api.drinkImage(for: recipe, references: refs)
             let file = DrinkPhotoStore.save(jpeg, for: id)
             guard let j = options.firstIndex(where: { $0.id == id }) else {
                 DrinkPhotoStore.delete(file) // a newer round replaced it
                 return
             }
             options[j].recipe.photo = file
+            options[j].recipe.photoURL = url
             options[j].rendering = false
             withAnimation(.easeOut(duration: 0.5)) { options[j].photo = UIImage(data: jpeg) }
             if let row = liveRow(id) {

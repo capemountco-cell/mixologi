@@ -91,6 +91,16 @@ enum DrinkPhotoStore {
 
     static func load(_ file: String) -> Data? { try? Data(contentsOf: url(file)) }
 
+    /// The recipe's photo: the local file, else the server copy (cached back to disk for next time).
+    static func photo(for r: Recipe) async -> Data? {
+        if let f = r.photo, let d = await Task.detached(operation: { Self.load(f) }).value { return d }
+        guard let s = r.photoURL, let u = URL(string: s),
+              let got = try? await URLSession.shared.data(from: u),
+              (got.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        save(got.0, for: r.id)
+        return got.0
+    }
+
     static func delete(_ file: String?) {
         guard let file else { return }
         try? FileManager.default.removeItem(at: url(file))

@@ -137,16 +137,18 @@ struct MixologyAPI {
     }
 
     /// Renders the drink's photo in the house-book style. `references` are JPEGs of house photos.
-    func drinkImage(for r: Recipe, references: [Data]) async throws -> Data {
-        struct Reply: Decodable { var jpeg_base64: String }
+    /// `restore`: the drink is saved but lost its photo; the server returns one it already has for it, if any.
+    func drinkImage(for r: Recipe, references: [Data], restore: Bool = false) async throws -> (jpeg: Data, url: String?) {
+        struct Reply: Decodable { var jpeg_base64: String; var url: String? }
         let pours = r.steps.filter { $0.kind == .pour }.map(\.ingredient)
         let pick = GlassGuide.recommend(r)
         let body: [String: Any] = ["name": r.name, "glass": pick.glass.name, "garnish": r.garnish, "look": r.look ?? r.style,
                                    "ice": pick.ice.rawValue, "fill": pick.fillPhrase,
-                                   "ingredients": pours, "references": references.map { $0.base64EncodedString() }]
+                                   "ingredients": pours, "references": references.map { $0.base64EncodedString() },
+                                   "restore": restore]
         let reply = try await send(makeRequest(action: "drink_image", body: body, timeout: 150), as: Reply.self)
         guard let data = Data(base64Encoded: reply.jpeg_base64) else { throw APIError.badResponse }
-        return data
+        return (data, reply.url)
     }
 
     /// Any action that answers JSON, decoded as `T`. Server errors come back as readable messages.

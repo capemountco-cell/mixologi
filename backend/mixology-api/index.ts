@@ -1027,6 +1027,11 @@ const HOUSE_PHOTO_STYLE =
   "Hyper-real, luxurious editorial drinks photography. The references show style only: do NOT copy their drinks, glasses or garnishes. " +
   "No people, no hands, no bottles, no text, no logos, no labels, no props other than the drink.";
 
+// Photos re-rendered by hand for saved drinks that lost theirs (first Bar Scan build), by drink-name slug.
+const RESTORED_PHOTOS: Record<string, string> = {
+  "mandarita-twist": "drinks/9a5853cb-584e-4295-8b8b-b5f5801b7a03.jpg",
+};
+
 async function drinkImage(b: Record<string, unknown>) {
   const device = deviceOf(b);
   if (!device) return json({ error: "missing_device_id" }, 400);
@@ -1035,6 +1040,18 @@ async function drinkImage(b: Record<string, unknown>) {
   const name = str(b.name, 60).trim();
   const look = str(b.look, 400).trim();
   if (!name) return json({ error: "missing_name" }, 400);
+  // A saved drink that lost its photo: hand back a photo already re-rendered for it, if there is one.
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  if (b.restore === true && RESTORED_PHOTOS[slug]) {
+    const restoreURL = `${SUPABASE_URL}/storage/v1/object/public/${SHAKE_BUCKET}/${RESTORED_PHOTOS[slug]}`;
+    const hit = await fetch(restoreURL).catch(() => null);
+    if (hit?.ok) {
+      const buf = new Uint8Array(await hit.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      return json({ jpeg_base64: btoa(bin), url: restoreURL, restored: true });
+    }
+  }
   if (!(await bump(device))) return json({ error: "Daily AI limit reached, try again tomorrow." }, 429);
   const glass = str(b.glass, 40).trim();
   const garnish = str(b.garnish, 60).trim();
@@ -1085,5 +1102,19 @@ async function drinkImage(b: Record<string, unknown>) {
   if (!r.ok) return json({ error: "Hope couldn't photograph that one right now.", status: r.status, detail: raw.slice(0, 200) }, 502);
   const image = JSON.parse(raw)?.data?.[0]?.b64_json;
   if (!image) return json({ error: "Hope couldn't photograph that one right now." }, 502);
-  return json({ jpeg_base64: image });
+  // Keep a copy so a saved drink never loses its photo (reinstall, new phone). Random path: no device id in public URLs.
+  let url: string | null = null;
+  try {
+    const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
+    const path = `drinks/${crypto.randomUUID()}.jpg`;
+    const up = await fetch(`${SUPABASE_URL}/storage/v1/object/${SHAKE_BUCKET}/${path}`, {
+      method: "POST",
+      headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "image/jpeg", "cache-control": "31536000" },
+      body: bytes,
+    });
+    if (up.ok) url = `${SUPABASE_URL}/storage/v1/object/public/${SHAKE_BUCKET}/${path}`;
+  } catch {
+    url = null;
+  }
+  return json({ jpeg_base64: image, url });
 }
