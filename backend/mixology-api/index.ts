@@ -802,7 +802,13 @@ function drinkPrompt(b: Record<string, unknown>) {
 
 // ---------- Bar Scan (photos of what's on hand -> an original drink + its photo) ----------
 
-const IMAGE_MODEL = Deno.env.get("MIXOLOGY_IMAGE_MODEL") ?? "gpt-image-1";
+// gpt-image-1 was shut down in Oct 2026. The first model this OpenAI account has wins.
+const IMAGE_MODELS = [
+  ...(Deno.env.get("MIXOLOGY_IMAGE_MODEL") ? [Deno.env.get("MIXOLOGY_IMAGE_MODEL")!] : []),
+  "gpt-image-2",
+  "gpt-image-2.5-sunburst",
+  "gpt-image-2.5-flare",
+];
 
 // Base64 JPEGs from the app, sanity-checked and size-capped.
 function jpegs(v: unknown, max: number, maxLen: number): string[] {
@@ -983,10 +989,16 @@ async function drinkImage(b: Record<string, unknown>) {
     (garnish ? ` Garnish: ${garnish}.` : "") +
     ` ${HOUSE_PHOTO_STYLE}`;
 
-  let r: Response;
-  if (refs.length) {
+  const call = (model: string) => {
+    if (!refs.length) {
+      return fetch("https://api.openai.com/v1/images/generations", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model, prompt, size: "1024x1024", quality: "medium", output_format: "jpeg", output_compression: 85 }),
+      });
+    }
     const form = new FormData();
-    form.append("model", IMAGE_MODEL);
+    form.append("model", model);
     form.append("prompt", prompt);
     form.append("size", "1024x1024");
     form.append("quality", "medium");
@@ -996,15 +1008,17 @@ async function drinkImage(b: Record<string, unknown>) {
       const bytes = Uint8Array.from(atob(p), (c) => c.charCodeAt(0));
       form.append("image[]", new Blob([bytes], { type: "image/jpeg" }), `reference-${i + 1}.jpg`);
     });
-    r = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form });
-  } else {
-    r = await fetch("https://api.openai.com/v1/images/generations", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: IMAGE_MODEL, prompt, size: "1024x1024", quality: "medium", output_format: "jpeg", output_compression: 85 }),
-    });
+    return fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form });
+  };
+  let r: Response | undefined;
+  let raw = "";
+  for (const model of IMAGE_MODELS) {
+    r = await call(model);
+    raw = await r.text();
+    // Only move on when this account doesn't have the model; any other error is real.
+    if (r.ok || !/does not exist|model_not_found|invalid model|not have access/i.test(raw)) break;
   }
-  const raw = await r.text();
+  if (!r) return json({ error: "Hope couldn't photograph that one right now." }, 502);
   if (!r.ok) return json({ error: "Hope couldn't photograph that one right now.", status: r.status, detail: raw.slice(0, 200) }, 502);
   const image = JSON.parse(raw)?.data?.[0]?.b64_json;
   if (!image) return json({ error: "Hope couldn't photograph that one right now." }, 502);
