@@ -900,9 +900,15 @@ const PANTRY_SCHEMA = {
   strict: true,
   schema: {
     ...RECIPE_SCHEMA.schema,
-    required: [...RECIPE_SCHEMA.schema.required, "blurb", "look"],
+    required: ["name_ideas", ...RECIPE_SCHEMA.schema.required, "blurb", "look"],
     properties: {
+      name_ideas: {
+        type: "array",
+        items: { type: "string" },
+        description: "First, 5 candidate names: puns on the key ingredients, pop-culture or slang riffs, cheeky phrases. Then pick the funniest as name.",
+      },
       ...RECIPE_SCHEMA.schema.properties,
+      name: { type: "string", description: "A playful 1-4 word house-menu name: a pun, reference or cheeky phrase. Never a list of ingredients." },
       blurb: { type: "string", description: "One enticing menu line about how it tastes, max 20 words." },
       look: {
         type: "string",
@@ -915,8 +921,16 @@ const PANTRY_SCHEMA = {
 
 const PANTRY_SYSTEM = `${RECIPE_SYSTEM}
 Bar Scan rules (these win over the ones above):
-- Invent an ORIGINAL house-style cocktail with a fun, memorable name (like "Smoke Behind The Door" or "Orange You Glad"),
-  not a renamed classic.
+- Invent an ORIGINAL house-style cocktail, not a renamed classic.
+- NAME IT LIKE THE HOUSE MENU. The house drinks are called: "Pomiscuous", "Phat Mints", "Orange You Glad",
+  "Smoke Behind The Door", "Morning Stacks", "On Wednesdays", "La Cliqua", "Emerald Island", "Everything Nice",
+  "The King's Carajillo". Names are 1-4 words: puns and wordplay on an ingredient ("Pomiscuous" = pomegranate +
+  promiscuous), song, film or slang references, cheeky phrases, or a mood or moment. Playful, a little flirty, easy to say
+  across a loud bar. Those names are TAKEN: never reuse them, or any word from them; invent a brand-new one in that spirit.
+- NEVER a descriptive name that lists ingredients or a drink type ("Blackberry Honey Bourbon Smash", "Gin Citrus Fizz",
+  "Spiced Rum Sour" are all wrong). The name should make someone ask "what's in that?".
+- Avoid generic poetic filler: no "Midnight", "Whisper(s)", "Sunlit", "Fiery", "Velvet", "Twilight", "Breeze", "Kiss",
+  "Elixir", "Bliss". Prefer the joke: twist a famous phrase, song or film title around an ingredient's name.
 - Use ONLY ingredients from the bartender's list, plus ice, water, sugar, salt and soda water. Every pour must name an
   ingredient from the list. Use at least two listed ingredients, and build around the most interesting ones.
 - Glass and garnish must also come from what is on hand (a fruit slice, a herb sprig, a peel, a dusting of something listed).
