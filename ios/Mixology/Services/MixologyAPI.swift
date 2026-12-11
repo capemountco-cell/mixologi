@@ -106,6 +106,41 @@ struct MixologyAPI {
         return recipe
     }
 
+    // MARK: Bar Scan
+
+    /// Hope lists the ingredients she can see in a batch of photos (JPEG data, already downscaled).
+    func scanIngredients(photos: [Data], known: [String]) async throws -> [ScannedIngredient] {
+        struct Reply: Decodable { var ingredients: [ScannedIngredient] }
+        let body: [String: Any] = ["photos": photos.map { $0.base64EncodedString() }, "known": known]
+        return try await send(makeRequest(action: "scan_ingredients", body: body, timeout: 60), as: Reply.self).ingredients
+    }
+
+    /// Hope invents an original drink from what's on hand.
+    func pantryRecipe(ingredients: [String], request: String, avoid: [String]) async throws -> Recipe {
+        let req = try makeRequest(action: "pantry_recipe",
+                                  body: ["ingredients": ingredients, "request": request, "avoid": avoid], timeout: 45)
+        let (data, resp) = try await session.data(for: req)
+        let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw APIError.server(obj["error"] as? String ?? "Hope couldn't come up with a drink right now.")
+        }
+        guard let r = obj["recipe"] as? [String: Any], let recipe = RecipeBook.fromAI(r) else {
+            throw APIError.server("That drink didn't come back in a shape I can coach. Try again.")
+        }
+        return recipe
+    }
+
+    /// Renders the drink's photo in the house-book style. `references` are JPEGs of house photos.
+    func drinkImage(for r: Recipe, references: [Data]) async throws -> Data {
+        struct Reply: Decodable { var jpeg_base64: String }
+        let pours = r.steps.filter { $0.kind == .pour }.map(\.ingredient)
+        let body: [String: Any] = ["name": r.name, "glass": r.glass, "garnish": r.garnish, "look": r.look ?? r.style,
+                                   "ingredients": pours, "references": references.map { $0.base64EncodedString() }]
+        let reply = try await send(makeRequest(action: "drink_image", body: body, timeout: 150), as: Reply.self)
+        guard let data = Data(base64Encoded: reply.jpeg_base64) else { throw APIError.badResponse }
+        return data
+    }
+
     /// Any action that answers JSON, decoded as `T`. Server errors come back as readable messages.
     func call<T: Decodable>(_ action: String, _ body: [String: Any] = [:], as type: T.Type, timeout: TimeInterval = 12) async throws -> T {
         try await send(makeRequest(action: action, body: body, timeout: timeout), as: T.self)

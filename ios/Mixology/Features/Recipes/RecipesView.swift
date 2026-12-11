@@ -7,6 +7,10 @@ struct RecipesView: View {
     @Query private var sessions: [BarSession]
     @State private var picked: Recipe?
     @State private var asking = false
+    @State private var page: Page = .recipes
+    @State private var scan = BarScanModel()
+
+    enum Page: String, CaseIterable { case recipes = "Recipes", scan = "Bar Scan" }
 
     private var stats: Stats { Stats(sessions: sessions.map(\.snapshot)) }
 
@@ -14,11 +18,30 @@ struct RecipesView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    PageToggle(page: $page)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("RECIPES").font(.display(40)).foregroundStyle(Theme.text)
-                        Text("Build a drink step by step while Hope measures every pour, shake and stir.")
+                        Text(page == .recipes ? "RECIPES" : "BAR SCAN").font(.display(40)).foregroundStyle(Theme.text)
+                        Text(page == .recipes ? "Build a drink step by step while Hope measures every pour, shake and stir."
+                             : "Photograph what's on your bar. Hope reads it all and invents a drink from what you have.")
                             .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.textDim)
                     }
+                    if page == .scan {
+                        BarScanView(model: scan) { r in picked = r }
+                    } else {
+                        recipeList
+                    }
+                }
+                .padding(16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(LuxeBackground())
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(item: $picked) { r in RecipeDetailSheet(recipe: r, personalBest: stats.personalBest(r.id)) }
+            .sheet(isPresented: $asking) { AskHopeSheet { r in picked = r } }
+        }
+    }
+
+    @ViewBuilder private var recipeList: some View {
                     Button { asking = true } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "sparkles").font(.brand(22, .regular)).foregroundStyle(.black)
@@ -43,7 +66,11 @@ struct RecipesView: View {
                             Button { picked = r } label: { RecipeRow(recipe: r, best: stats.personalBest(r.id)) }
                                 .buttonStyle(.plain)
                                 .contextMenu {
-                                    Button("Delete", systemImage: "trash", role: .destructive) { context.delete(row); try? context.save() }
+                                    Button("Delete", systemImage: "trash", role: .destructive) {
+                                        DrinkPhotoStore.delete(r.photo)
+                                        context.delete(row)
+                                        try? context.save()
+                                    }
                                 }
                         }
                     }
@@ -52,13 +79,50 @@ struct RecipesView: View {
                         Button { picked = r } label: { RecipeRow(recipe: r, best: stats.personalBest(r.id)) }
                             .buttonStyle(.plain)
                     }
+    }
+}
+
+/// The toggle at the top of the Recipes tab: the recipe list, or Bar Scan's camera.
+struct PageToggle: View {
+    @Binding var page: RecipesView.Page
+    @Namespace private var ns
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(RecipesView.Page.allCases, id: \.self) { p in
+                let on = page == p
+                Button { withAnimation(.easeOut(duration: 0.2)) { page = p } } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: p == .recipes ? "list.bullet" : "camera.viewfinder").font(.system(size: 12, weight: .light))
+                        Text(p.rawValue).font(.caps(11)).tracking(2).textCase(.uppercase)
+                    }
+                    .foregroundStyle(on ? Color.black : Theme.text)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background {
+                        if on { Capsule().fill(Theme.gold).matchedGeometryEffect(id: "page", in: ns) }
+                    }
+                    .contentShape(Capsule())
                 }
-                .padding(16)
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
-            .background(LuxeBackground())
-            .toolbar(.hidden, for: .navigationBar)
-            .sheet(item: $picked) { r in RecipeDetailSheet(recipe: r, personalBest: stats.personalBest(r.id)) }
-            .sheet(isPresented: $asking) { AskHopeSheet { r in picked = r } }
+        }
+        .padding(4)
+        .background(Capsule().fill(Theme.panel))
+        .overlay(Capsule().stroke(Theme.stroke))
+    }
+}
+
+/// A Bar Scan drink's generated photo, or nil when the recipe has none.
+struct RecipePhoto: View {
+    let file: String?
+    @State private var image: UIImage?
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+        }
+        .task(id: file) {
+            guard let file else { image = nil; return }
+            image = await Task.detached { DrinkPhotoStore.load(file).flatMap(UIImage.init(data:)) }.value
         }
     }
 }
@@ -68,10 +132,14 @@ struct RecipeRow: View {
     var best: Int
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: recipe.style.lowercased().contains("stir") ? "wineglass" : "wineglass.fill")
-                .font(.brand(22, .regular)).foregroundStyle(Theme.cyan)
-                .frame(width: 52, height: 52)
-                .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.panelRaised))
+            ZStack {
+                RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.panelRaised)
+                Image(systemName: recipe.style.lowercased().contains("stir") ? "wineglass" : "wineglass.fill")
+                    .font(.brand(22, .regular)).foregroundStyle(Theme.cyan)
+                if recipe.photo != nil { RecipePhoto(file: recipe.photo) }
+            }
+            .frame(width: 52, height: 52)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
             VStack(alignment: .leading, spacing: 3) {
                 Text(recipe.name.uppercased()).font(.display(22)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
                 Text(recipe.style).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.textDim)
@@ -104,9 +172,20 @@ struct RecipeDetailSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Capsule().fill(Theme.chip).frame(width: 40, height: 5).frame(maxWidth: .infinity)
+                if recipe.photo != nil {
+                    RecipePhoto(file: recipe.photo)
+                        .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                        .background(Theme.panel)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius + 6, style: .continuous))
+                        .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(recipe.name.uppercased()).font(.display(38)).foregroundStyle(Theme.text)
                     Text(recipe.style).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.textDim)
+                    if let b = recipe.blurb {
+                        Text(b).font(.system(size: 15, weight: .light)).foregroundStyle(Theme.text)
+                            .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+                    }
                 }
                 HStack(spacing: 10) {
                     StatTile(label: "Glass", value: recipe.glass.isEmpty ? "–" : recipe.glass)

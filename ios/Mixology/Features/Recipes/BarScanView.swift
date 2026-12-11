@@ -1,0 +1,529 @@
+import SwiftUI
+import SwiftData
+import UIKit
+
+/// One photo taken during a Bar Scan.
+struct ScanPhoto: Identifiable {
+    let id = UUID()
+    let jpeg: Data
+    let thumb: UIImage?
+}
+
+/// Drives Bar Scan: rapid photos of what's on the bar, Hope reading them in batches as they come in,
+/// then an original drink and its house-style photo.
+@MainActor
+@Observable
+final class BarScanModel {
+    enum Phase: Equatable { case idle, writing, styling, done }
+
+    let camera = BurstCamera()
+    var authorized = BurstCameraAccess.authorized
+    var denied = false
+
+    private(set) var photos: [ScanPhoto] = []
+    private(set) var readCount = 0
+    private(set) var reading = 0
+    var ingredients: [ScannedIngredient] = []
+    private var removed: Set<String> = []
+    var scanError: String?
+    var flash = false
+    var torch = false {
+        didSet { camera.setTorch(torch) }
+    }
+
+    var mood = ""
+    var phase: Phase = .idle
+    var drink: Recipe?
+    var drinkPhoto: UIImage?
+    var drinkError: String?
+    var photoError: String?
+    private var made: [String] = []
+    private var row: SavedRecipe?
+    private var lastShot = Date.distantPast
+    private var configured = false
+
+    var api = MixologyAPI()
+
+    var unread: Int { photos.count - readCount - reading }
+    var isReading: Bool { reading > 0 || unread > 0 }
+    var full: Bool { photos.count >= BarScan.maxPhotos }
+    var canCreate: Bool { ingredients.count >= 2 && !isReading && phase != .writing && phase != .styling }
+
+    init() {
+        camera.onPhoto = { [weak self] jpeg in self?.add(jpeg) }
+    }
+
+    // MARK: Camera
+
+    func appear() async {
+        if !authorized {
+            authorized = await BurstCameraAccess.request()
+            denied = !authorized
+        }
+        guard authorized else { return }
+        if !configured { camera.configure(); configured = true }
+        camera.start()
+        if torch { camera.setTorch(true) }
+    }
+
+    func disappear() {
+        camera.setTorch(false)
+        camera.stop()
+    }
+
+    func shoot() {
+        guard authorized, !full else { return }
+        camera.capture()
+        flash = true
+        UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.7)
+        Task { try? await Task.sleep(for: .milliseconds(90)); flash = false }
+    }
+
+    private func add(_ jpeg: Data) {
+        guard !full else { return }
+        let thumb = UIImage(data: jpeg)?.preparingThumbnail(of: CGSize(width: 120, height: 160))
+        photos.append(ScanPhoto(jpeg: jpeg, thumb: thumb))
+        lastShot = Date()
+        pump()
+        // Read a short or final batch once the shutter goes quiet.
+        Task {
+            try? await Task.sleep(for: .milliseconds(1300))
+            if Date().timeIntervalSince(lastShot) >= 1.2 { pump(force: true) }
+        }
+    }
+
+    func clearPhotos() {
+        guard reading == 0 else { return }
+        photos.removeAll()
+        readCount = 0
+        scanError = nil
+    }
+
+    // MARK: Reading the photos
+
+    /// Sends the next batch: a full one while shooting, or whatever is waiting once the shutter rests.
+    func pump(force: Bool = false) {
+        guard reading == 0, unread > 0, unread >= BarScan.batchSize || force else { return }
+        let start = readCount
+        let batch = Array(photos[start..<min(photos.count, start + BarScan.batchSize)])
+        reading = batch.count
+        scanError = nil
+        Task {
+            do {
+                let found = try await api.scanIngredients(photos: batch.map(\.jpeg), known: ingredients.map(\.name))
+                withAnimation(.easeOut(duration: 0.25)) {
+                    ingredients = BarScan.merge(ingredients, found, removed: removed)
+                }
+                readCount = start + batch.count
+            } catch {
+                // Skip the batch rather than loop on it; the bartender can reshoot.
+                readCount = start + batch.count
+                scanError = error.localizedDescription
+            }
+            reading = 0
+            pump(force: Date().timeIntervalSince(lastShot) >= 1.2)
+        }
+    }
+
+    func remove(_ i: ScannedIngredient) {
+        removed.insert(i.id)
+        withAnimation(.easeOut(duration: 0.2)) { ingredients.removeAll { $0.id == i.id } }
+    }
+
+    func addTyped(_ name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty else { return }
+        removed.remove(BarScan.key(n))
+        withAnimation(.easeOut(duration: 0.2)) {
+            ingredients = BarScan.merge(ingredients, [ScannedIngredient(name: n, category: "other")])
+        }
+    }
+
+    // MARK: The drink
+
+    func create(_ context: ModelContext) async {
+        guard canCreate else { return }
+        drinkError = nil
+        photoError = nil
+        drinkPhoto = nil
+        withAnimation { phase = .writing }
+        do {
+            let r = try await api.pantryRecipe(ingredients: ingredients.map(\.name), request: mood, avoid: made)
+            made.append(r.name)
+            let saved = SavedRecipe(r)
+            context.insert(saved)
+            try? context.save()
+            row = saved
+            withAnimation { drink = r }
+            await render(context)
+        } catch {
+            drinkError = error.localizedDescription
+            withAnimation { phase = drink == nil ? .idle : .done }
+        }
+    }
+
+    /// Photographs the current drink in the house style and stores the shot with the saved recipe.
+    func render(_ context: ModelContext) async {
+        guard var r = drink else { return }
+        photoError = nil
+        withAnimation { phase = .styling }
+        let refs = BarScan.references(forGlass: r.glass).compactMap(BurstCamera.reference)
+        do {
+            let jpeg = try await api.drinkImage(for: r, references: refs)
+            if let file = DrinkPhotoStore.save(jpeg, for: r.id) {
+                r.photo = file
+                drink = r
+                if let row {
+                    row.data = (try? JSONEncoder().encode(r)) ?? row.data
+                    try? context.save()
+                }
+            }
+            withAnimation(.easeOut(duration: 0.5)) { drinkPhoto = UIImage(data: jpeg) }
+        } catch {
+            photoError = error.localizedDescription
+        }
+        withAnimation { phase = .done }
+    }
+}
+
+enum BurstCameraAccess {
+    static var authorized: Bool { CameraPoseService.authorized }
+    static func request() async -> Bool { await CameraPoseService.requestAccess() }
+}
+
+struct BarScanView: View {
+    @Bindable var model: BarScanModel
+    var onOpen: (Recipe) -> Void
+    @Environment(\.modelContext) private var context
+    @State private var typed = ""
+    @State private var burst: Task<Void, Never>?
+    @FocusState private var typing: Bool
+    private let moods = ["Surprise me", "Bright & sour", "Spirit-forward", "Low-ABV", "Tropical", "Dessert"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            camera
+            if !model.photos.isEmpty { strip }
+            status
+            shelf
+            moodPicker
+            createButton
+            if model.drink != nil || model.phase == .writing { result }
+        }
+        .task { await model.appear() }
+        .onDisappear { stopBurst(); model.disappear() }
+    }
+
+    // MARK: Camera
+
+    private var camera: some View {
+        ZStack {
+            if model.authorized {
+                CameraPreview(session: model.camera.session)
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "camera").font(.system(size: 34, weight: .ultraLight)).foregroundStyle(Theme.gold)
+                    Text(model.denied ? "Camera access is off for Mixology." : "Bar Scan needs the camera.")
+                        .font(.system(size: 15)).foregroundStyle(Theme.textDim)
+                    if model.denied {
+                        Button("Open Settings") {
+                            if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                        }
+                        .font(.caps(12)).tracking(2).foregroundStyle(Theme.gold).frame(minHeight: 44)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.panel)
+            }
+            Color.white.opacity(model.flash ? 0.35 : 0).allowsHitTesting(false)
+            VStack {
+                HStack {
+                    Text(model.full ? "\(model.photos.count) · full" : "\(model.photos.count) photos")
+                        .capsLabel(Theme.text, size: 10)
+                        .padding(.horizontal, 10).frame(minHeight: 30)
+                        .background(Capsule().fill(Theme.hud))
+                        .accessibilityLabel("\(model.photos.count) photos taken")
+                    Spacer()
+                    Button { model.torch.toggle() } label: {
+                        Image(systemName: model.torch ? "flashlight.on.fill" : "flashlight.off.fill")
+                            .font(.system(size: 15, weight: .light))
+                            .foregroundStyle(model.torch ? Theme.gold : Theme.text)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(Theme.hud))
+                    }
+                    .accessibilityLabel(model.torch ? "Turn light off" : "Turn light on")
+                }
+                Spacer()
+                shutter
+                Text("Tap to snap · hold for rapid fire").capsLabel(Theme.text.opacity(0.8), size: 9)
+                    .padding(.top, 6)
+            }
+            .padding(14)
+        }
+        .aspectRatio(3 / 4, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius + 6, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius + 6, style: .continuous).stroke(Theme.stroke))
+    }
+
+    private var shutter: some View {
+        ZStack {
+            Circle().stroke(Theme.gold.opacity(0.8), lineWidth: 2).frame(width: 78, height: 78)
+            Circle().fill(burst != nil ? Theme.gold : Theme.text).frame(width: burst != nil ? 58 : 64, height: burst != nil ? 58 : 64)
+        }
+        .animation(.easeOut(duration: 0.12), value: burst != nil)
+        .opacity(model.authorized && !model.full ? 1 : 0.4)
+        .contentShape(Circle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in startBurst() }
+                .onEnded { _ in stopBurst() }
+        )
+        .accessibilityElement()
+        .accessibilityLabel("Shutter")
+        .accessibilityHint("Takes a photo. Hold for rapid photos.")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { model.shoot() }
+    }
+
+    /// First shot on touch, then about four a second while the shutter is held.
+    private func startBurst() {
+        guard burst == nil else { return }
+        model.shoot()
+        burst = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            while !Task.isCancelled && !model.full {
+                model.shoot()
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+    }
+
+    private func stopBurst() {
+        burst?.cancel()
+        burst = nil
+    }
+
+    private var strip: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Shots").capsLabel(Theme.textDim, size: 10)
+                Spacer()
+                Button("Clear") { model.clearPhotos() }
+                    .font(.caps(10)).tracking(2).foregroundStyle(Theme.textDim)
+                    .frame(minHeight: 44)
+                    .disabled(model.reading > 0)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 6) {
+                    ForEach(Array(model.photos.enumerated().reversed()), id: \.element.id) { i, p in
+                        ZStack(alignment: .bottomTrailing) {
+                            Group {
+                                if let t = p.thumb { Image(uiImage: t).resizable().scaledToFill() } else { Theme.panel }
+                            }
+                            .frame(width: 48, height: 64)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            if i < model.readCount {
+                                Image(systemName: "checkmark.circle.fill").font(.system(size: 12))
+                                    .foregroundStyle(Theme.gold).padding(3)
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(height: 64)
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        if model.isReading {
+            HStack(spacing: 10) {
+                ProgressView().tint(Theme.gold)
+                Text("Hope is reading \(model.reading + model.unread) photo\(model.reading + model.unread == 1 ? "" : "s")…")
+                    .font(.system(size: 14)).foregroundStyle(Theme.textDim)
+            }
+        } else if let e = model.scanError {
+            Text(e).font(.system(size: 14)).foregroundStyle(Theme.pink)
+        } else if model.photos.isEmpty {
+            Text("Snap your back bar, fridge, fruit bowl and shelves. Dozens of photos is fine; Hope reads every label and keeps a list of what you have.")
+                .font(.system(size: 14)).foregroundStyle(Theme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: What's on hand
+
+    private var shelf: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "On hand", trailing: model.ingredients.isEmpty ? "" : "\(model.ingredients.count)")
+            if !model.ingredients.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(model.ingredients) { i in
+                        Button { model.remove(i) } label: {
+                            HStack(spacing: 6) {
+                                Text(i.name).font(.system(size: 14)).foregroundStyle(Theme.text)
+                                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.textFaint)
+                            }
+                            .padding(.horizontal, 12).frame(minHeight: 36)
+                            .background(Capsule().fill(Theme.panel))
+                            .overlay(Capsule().stroke(Theme.stroke))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(i.name)
+                        .accessibilityHint("Removes it from the list")
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                Image(systemName: "plus").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.gold)
+                TextField("Add something Hope missed", text: $typed)
+                    .font(.system(size: 15)).foregroundStyle(Theme.text)
+                    .focused($typing)
+                    .submitLabel(.done)
+                    .onSubmit { model.addTyped(typed); typed = "" }
+            }
+            .padding(.horizontal, 14).frame(minHeight: 48)
+            .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.panel))
+        }
+    }
+
+    private var moodPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Mood (optional)").capsLabel(Theme.textDim, size: 10)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(moods, id: \.self) { m in
+                        let on = model.mood == m
+                        Button { model.mood = on ? "" : m } label: {
+                            Text(m).font(.system(size: 14)).foregroundStyle(on ? Color.black : Theme.text)
+                                .padding(.horizontal, 12).frame(minHeight: 44)
+                                .background(Capsule().fill(on ? Theme.gold : Theme.chip))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var createButton: some View {
+        PrimaryButton(title: model.drink == nil ? "Create my drink" : "Another drink", symbol: "sparkles") {
+            typing = false
+            Task { await model.create(context) }
+        }
+        .disabled(!model.canCreate)
+        .opacity(model.canCreate ? 1 : 0.45)
+        if model.ingredients.count < 2 && !model.isReading {
+            Text("Hope needs at least two ingredients.").font(.system(size: 13)).foregroundStyle(Theme.textFaint)
+        }
+        if let e = model.drinkError {
+            Text(e).font(.system(size: 14)).foregroundStyle(Theme.pink)
+        }
+    }
+
+    // MARK: Result
+
+    private var result: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .bottomLeading) {
+                Group {
+                    if let img = model.drinkPhoto {
+                        Image(uiImage: img).resizable().scaledToFill().transition(.opacity)
+                    } else {
+                        ZStack {
+                            LinearGradient(colors: [Theme.panelRaised, Theme.bg], startPoint: .top, endPoint: .bottom)
+                            VStack(spacing: 12) {
+                                if model.phase == .writing || model.phase == .styling {
+                                    ProgressView().tint(Theme.gold)
+                                } else {
+                                    Image(systemName: "wineglass").font(.system(size: 40, weight: .ultraLight)).foregroundStyle(Theme.gold)
+                                }
+                                Text(model.phase == .writing ? "Hope is inventing your drink…"
+                                     : model.phase == .styling ? "Hope is styling the shot…"
+                                     : "No photo yet")
+                                    .capsLabel(Theme.textDim, size: 10)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit).clipped()
+                LinearGradient(colors: [.clear, .black.opacity(0.5), Theme.panel], startPoint: .center, endPoint: .bottom)
+                    .allowsHitTesting(false)
+                if let d = model.drink {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Bar Scan original").capsLabel(Theme.gold, size: 10)
+                        Text(d.name).font(.display(34)).foregroundStyle(Theme.text)
+                            .lineLimit(2).minimumScaleFactor(0.7)
+                    }
+                    .padding(18)
+                }
+            }
+            if let d = model.drink {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let b = d.blurb {
+                        Text(b).font(.system(size: 15, weight: .light)).foregroundStyle(Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text([d.style, d.glass, Oz.label(d.totalOz)].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.system(size: 13)).foregroundStyle(Theme.textDim)
+                    if let e = model.photoError {
+                        HStack {
+                            Text(e).font(.system(size: 13)).foregroundStyle(Theme.pink)
+                            Spacer()
+                            Button("Retry photo") { Task { await model.render(context) } }
+                                .font(.caps(10)).tracking(2).foregroundStyle(Theme.gold).frame(minHeight: 44)
+                        }
+                    }
+                    PrimaryButton(title: "Open recipe", symbol: "wineglass") { onOpen(d) }
+                }
+                .padding(18)
+            }
+        }
+        .glass(Theme.radius + 6)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius + 6, style: .continuous))
+    }
+}
+
+/// Wraps chips onto as many lines as they need.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        let h = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1))
+        let w = rows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? w, height: h)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for i in row.items {
+                let s = subviews[i].sizeThatFits(.unspecified)
+                subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+                x += s.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private struct Row { var items: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = [Row()]
+        for i in subviews.indices {
+            let s = subviews[i].sizeThatFits(.unspecified)
+            let extra = rows[rows.count - 1].items.isEmpty ? s.width : s.width + spacing
+            if rows[rows.count - 1].width + extra > width, !rows[rows.count - 1].items.isEmpty {
+                rows.append(Row())
+            }
+            let gap = rows[rows.count - 1].items.isEmpty ? 0 : spacing
+            rows[rows.count - 1].items.append(i)
+            rows[rows.count - 1].width += s.width + gap
+            rows[rows.count - 1].height = max(rows[rows.count - 1].height, s.height)
+        }
+        return rows.filter { !$0.items.isEmpty }
+    }
+}

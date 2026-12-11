@@ -68,6 +68,11 @@ struct Recipe: Codable, Hashable, Identifiable {
     var garnish: String
     var steps: [RecipeStep]
     var custom = false
+    /// Bar Scan extras; optional so older saved recipes still decode.
+    /// `photo` is a file in DrinkPhotoStore, `look` is how the drink looks (what the photo was rendered from).
+    var photo: String?
+    var blurb: String?
+    var look: String?
 
     var measuredSteps: Int { steps.filter(\.measured).count }
     var totalOz: Double { steps.filter { $0.kind == .pour }.reduce(0) { $0 + $1.oz } }
@@ -140,7 +145,9 @@ enum RecipeBook {
                       style: String((json["style"] as? String ?? "House recipe").prefix(40)),
                       glass: String((json["glass"] as? String ?? "").prefix(30)),
                       garnish: String((json["garnish"] as? String ?? "").prefix(40)),
-                      steps: steps, custom: true)
+                      steps: steps, custom: true,
+                      blurb: (json["blurb"] as? String).map { String($0.prefix(160)) }.flatMap { $0.isEmpty ? nil : $0 },
+                      look: (json["look"] as? String).map { String($0.prefix(400)) }.flatMap { $0.isEmpty ? nil : $0 })
     }
 }
 
