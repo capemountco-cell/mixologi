@@ -221,3 +221,51 @@ extension View {
             }
     }
 }
+
+/// Gold caps section label with a quiet count on the right (no rule), as on Challenges and Progress.
+struct GoldHeader: View {
+    var title: String
+    var trailing: String = ""
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).capsLabel(Theme.gold)
+            Spacer()
+            Text(trailing).font(.system(size: 13)).foregroundStyle(Theme.textFaint)
+        }
+        .padding(.top, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Thin rounded progress bar: gold on a faint track.
+struct GoldBar: View {
+    var progress: Double
+    var height: CGFloat = 6
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.chip)
+                Capsule().fill(Theme.gold).frame(width: g.size.width * max(0, min(1, progress)))
+            }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Number-first tile: big Montserrat value over a small label.
+struct NumberTile: View {
+    var value: String
+    var label: String
+    var tint: Color = Theme.text
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value).font(.display(26)).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.6)
+            Text(label).font(.system(size: 13)).foregroundStyle(Theme.textDim).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glass(Theme.radius)
+        .accessibilityElement(children: .combine)
+    }
+}

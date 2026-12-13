@@ -14,12 +14,12 @@ struct StatsView: View {
     var body: some View {
         MaybeStack(embedded: embedded) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                     levelCard
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        Card { StatTile(label: "Attempts", value: "\(stats.totalAttempts)") }
-                        Card { StatTile(label: "Drinks", value: "\(stats.drinksMade)", tint: Theme.lime) }
-                        Card { StatTile(label: "Best streak", value: "\(stats.bestStreak)d", tint: Theme.amber) }
+                    HStack(spacing: 10) {
+                        NumberTile(value: "\(stats.totalAttempts)", label: "Attempts")
+                        NumberTile(value: "\(stats.drinksMade)", label: "Drinks", tint: Theme.cyan)
+                        NumberTile(value: "\(stats.bestStreak)d", label: "Best streak", tint: Theme.amber)
                     }
                     filterBar
                     if filtered.isEmpty {
@@ -32,13 +32,13 @@ struct StatsView: View {
                         }
                     } else {
                         scoreChart
-                        SectionHeader(title: "History", trailing: "\(filtered.count) sessions")
+                        GoldHeader(title: "History", trailing: "\(filtered.count) sessions")
                         ForEach(filtered) { s in
                             NavigationLink(value: s.id) { SessionRow(session: s) }.buttonStyle(.plain)
                         }
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
             }
             .background(LuxeBackground())
             .screenTitle("Progress")
@@ -50,22 +50,25 @@ struct StatsView: View {
 
     private var levelCard: some View {
         let s = stats
+        let next = XP.threshold(level: s.level + 1)
         return Card {
             HStack(spacing: 16) {
-                ZStack {
-                    ScoreRing(progress: XP.levelProgress(for: s.totalXP), color: Theme.cyan, lineWidth: 8)
-                    Text("\(s.level)").font(.display(36)).foregroundStyle(Theme.text)
+                VStack(spacing: 0) {
+                    Text("Level").font(.caps(9)).tracking(1.6).textCase(.uppercase).foregroundStyle(Theme.textDim)
+                    Text("\(s.level)").font(.display(30)).foregroundStyle(Theme.text)
                 }
                 .frame(width: 76, height: 76)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(XP.title(for: s.level).uppercased()).font(.display(26)).foregroundStyle(Theme.text)
-                    Text("\(s.totalXP) XP · \(XP.threshold(level: s.level + 1) - s.totalXP) to level \(s.level + 1)")
-                        .font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.textDim)
-                    Text("This week: \(s.weekAttempts) attempts").font(.system(size: 14, weight: .regular)).foregroundStyle(Theme.lime)
+                .overlay(Circle().stroke(Theme.gold, lineWidth: 2))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(s.totalXP.formatted()) XP · \((next - s.totalXP).formatted()) to level \(s.level + 1)")
+                        .font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.8)
+                    GoldBar(progress: XP.levelProgress(for: s.totalXP))
+                    Text("This week: \(s.weekAttempts) attempts").font(.system(size: 14)).foregroundStyle(Theme.textDim)
                 }
-                Spacer()
             }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Level \(s.level), \(XP.title(for: s.level)). \(s.totalXP) XP, \(next - s.totalXP) to level \(s.level + 1). This week: \(s.weekAttempts) attempts")
     }
 
     private var filterBar: some View {
@@ -80,10 +83,11 @@ struct StatsView: View {
 
     private func chip(_ id: String, _ title: String) -> some View {
         Button { filter = id } label: {
-            Text(title).font(.system(size: 15, weight: .regular))
-                .foregroundStyle(filter == id ? Color.black : .white)
+            Text(title).font(.system(size: 14))
+                .foregroundStyle(filter == id ? Color(hex: 0x0A0906) : Theme.textDim)
                 .padding(.horizontal, 14).frame(minHeight: 40)
-                .background(RoundedRectangle(cornerRadius: 3).fill(filter == id ? Theme.cyan : Theme.chip))
+                .background(Capsule().fill(filter == id ? Theme.gold : Theme.chip))
+                .overlay(Capsule().stroke(filter == id ? Color.clear : Theme.stroke, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(filter == id ? .isSelected : [])
@@ -117,20 +121,29 @@ struct StatsView: View {
     private var scoreChart: some View {
         let pts = Array(filtered.prefix(30).reversed())
         return Card {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeader(title: "Average score per session", trailing: "last \(pts.count)")
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Average score").capsLabel(Theme.gold)
+                    Spacer()
+                    Text("last \(pts.count)").font(.system(size: 13)).foregroundStyle(Theme.textFaint)
+                }
                 Chart {
-                    ForEach(pts) { s in
-                        BarMark(x: .value("Session", s.startedAt, unit: .hour), y: .value("Score", s.snapshot.avgScore))
-                            .foregroundStyle(Theme.scoreColor(s.snapshot.avgScore))
+                    ForEach(Array(pts.enumerated()), id: \.offset) { i, s in
+                        LineMark(x: .value("Session", i), y: .value("Score", s.snapshot.avgScore))
+                            .foregroundStyle(Theme.gold)
+                            .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                     }
-                    RuleMark(y: .value("Great", 90)).foregroundStyle(Theme.lime.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
+                    if let last = pts.last {
+                        PointMark(x: .value("Session", pts.count - 1), y: .value("Score", last.snapshot.avgScore))
+                            .foregroundStyle(Theme.gold).symbolSize(60)
+                    }
                 }
                 .chartYScale(domain: 0...100)
-                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisValueLabel(format: .dateTime.day().month()).foregroundStyle(Theme.textDim) } }
-                .chartYAxis { AxisMarks(position: .leading, values: [0, 50, 100]) { _ in
-                    AxisGridLine().foregroundStyle(Theme.stroke); AxisValueLabel().foregroundStyle(Theme.textDim) } }
-                .frame(height: 160)
+                .chartXAxis(.hidden)
+                .chartYAxis { AxisMarks(position: .trailing, values: [25, 50, 75]) { _ in AxisGridLine().foregroundStyle(Theme.stroke) } }
+                .frame(height: 130)
+                .accessibilityLabel("Average score per session, last \(pts.count)")
+                .accessibilityValue(pts.last.map { "Latest \($0.snapshot.avgScore)" } ?? "")
             }
         }
     }
@@ -141,20 +154,17 @@ struct SessionRow: View {
     var body: some View {
         let s = session.snapshot
         HStack(spacing: 12) {
-            Image(systemName: session.symbol).font(.brand(20, .regular))
-                .foregroundStyle(Theme.lime).frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.panelRaised))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(session.title).font(.system(size: 16, weight: .regular)).foregroundStyle(Theme.text)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(session.title).font(.system(size: 16)).foregroundStyle(Theme.text)
                 Text("\(s.attempts.count) measured · \(session.startedAt.formatted(date: .abbreviated, time: .shortened))")
                     .font(.system(size: 13)).foregroundStyle(Theme.textDim)
             }
             Spacer()
-            Text("\(s.avgScore)").font(.display(30)).foregroundStyle(Theme.scoreColor(s.avgScore))
+            Text("\(s.avgScore)").font(.display(28)).foregroundStyle(Theme.gold)
         }
-        .padding(10)
+        .padding(.horizontal, 16).padding(.vertical, 12)
         .frame(minHeight: 64)
-        .background(RoundedRectangle(cornerRadius: Theme.radius + 4).fill(Theme.panel))
+        .glass(Theme.radius + 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
