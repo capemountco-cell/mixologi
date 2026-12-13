@@ -63,7 +63,8 @@ final class LaunchTests: XCTestCase {
         let history = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "history")).firstMatch
         XCTAssertTrue(history.waitForExistence(timeout: 5))
         history.tap()
-        XCTAssertTrue(app.staticTexts["PROGRESS"].waitForExistence(timeout: 5))
+        let title = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Progress")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Tonight"].isHittable, "The tab bar should stay on History")
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.lifetime = .keepAlways
