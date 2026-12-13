@@ -82,3 +82,17 @@ final class TeamExtrasTests: XCTestCase {
         XCTAssertEqual(back.change?.drink, "The Black Door")
     }
 }
+
+final class ClassicPhotoTests: XCTestCase {
+    func testClassicsShareOnePhotoAddressAndAreNotBarScan() {
+        XCTAssertEqual(RecipeBook.classics.count, 8)
+        for r in RecipeBook.classics {
+            XCTAssertTrue(r.isClassic)
+            XCTAssertFalse(r.isBarScan)
+            XCTAssertNotNil(r.look)
+            XCTAssertEqual(r.photoURL, ClassicPhotos.url(for: r.id))
+            XCTAssertTrue(ClassicPhotos.cacheKey(r.id).range(of: "^classic-[a-z0-9-]{2,50}$", options: .regularExpression) != nil)
+        }
+        XCTAssertTrue(ClassicPhotos.url(for: "daiquiri").hasSuffix("/classics/classic-daiquiri.jpg"))
+    }
+}

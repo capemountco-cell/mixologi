@@ -473,7 +473,9 @@ async function teamState(b: Record<string, unknown>) {
   const now = new Date().toISOString();
   const [team, members, changes] = await Promise.all([
     rest(`mixology_teams?id=eq.${m.team_id}&select=id,code,name`),
-    rest(`mixology_team_members?team_id=eq.${m.team_id}&select=device_id,name,role,joined_at,last_active_at,photo_url,memorised,deck_total,progress_at&order=joined_at.asc`),
+    // Photo and progress columns may not exist yet on an older database: fall back to the basic columns.
+    rest(`mixology_team_members?team_id=eq.${m.team_id}&select=device_id,name,role,joined_at,last_active_at,photo_url,memorised,deck_total,progress_at&order=joined_at.asc`)
+      .catch(() => rest(`mixology_team_members?team_id=eq.${m.team_id}&select=device_id,name,role,joined_at,last_active_at&order=joined_at.asc`)),
     rest(`mixology_recipe_changes?team_id=eq.${m.team_id}&select=id,drink_id,drink_name,version,author_device,author_name,note,changes,spec,created_at&order=created_at.desc&limit=60`),
     rest(`mixology_team_members?team_id=eq.${m.team_id}&device_id=eq.${encodeURIComponent(device)}`, "PATCH", { last_active_at: now }),
   ]);
@@ -657,7 +659,7 @@ async function teamRemind(b: Record<string, unknown>) {
 }
 
 async function houseBook() {
-  const row = (await rest("mixology_house_book?id=eq.default&select=version,specs,note,updated_at"))?.[0];
+  const row = (await rest("mixology_house_book?id=eq.default&select=version,specs,note,updated_at").catch(() => null))?.[0];
   return json(row ?? { version: 0, specs: {}, note: "", updated_at: null });
 }
 
@@ -745,6 +747,12 @@ async function rest(path: string, method = "GET", body?: unknown, prefer?: strin
   if (!r.ok) throw new Error(`rest ${method} ${path.split("?")[0]} ${r.status}: ${(await r.text()).slice(0, 120)}`);
   const t = await r.text();
   return t ? JSON.parse(t) : null;
+}
+
+function b64(buf: Uint8Array) {
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return btoa(bin);
 }
 
 function json(data: unknown, status = 200) {
@@ -1179,6 +1187,13 @@ async function drinkImage(b: Record<string, unknown>) {
       return json({ jpeg_base64: btoa(bin), url: restoreURL, restored: true });
     }
   }
+  // Built-in classics share one photo for everyone: render it once, then hand back the stored copy.
+  const cacheKey = /^classic-[a-z0-9-]{2,50}$/.test(String(b.cache_key ?? "")) ? String(b.cache_key) : "";
+  const cachedURL = cacheKey ? `${SUPABASE_URL}/storage/v1/object/public/${SHAKE_BUCKET}/classics/${cacheKey}.jpg` : "";
+  if (cachedURL) {
+    const hit = await fetch(cachedURL).catch(() => null);
+    if (hit?.ok) return json({ jpeg_base64: b64(new Uint8Array(await hit.arrayBuffer())), url: cachedURL, cached: true });
+  }
   if (!(await bump(device))) return json({ error: "Daily AI limit reached, try again tomorrow." }, 429);
   const glass = str(b.glass, 40).trim();
   const garnish = str(b.garnish, 60).trim();
@@ -1233,10 +1248,10 @@ async function drinkImage(b: Record<string, unknown>) {
   let url: string | null = null;
   try {
     const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
-    const path = `drinks/${crypto.randomUUID()}.jpg`;
+    const path = cacheKey ? `classics/${cacheKey}.jpg` : `drinks/${crypto.randomUUID()}.jpg`;
     const up = await fetch(`${SUPABASE_URL}/storage/v1/object/${SHAKE_BUCKET}/${path}`, {
       method: "POST",
-      headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "image/jpeg", "cache-control": "31536000" },
+      headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "image/jpeg", "cache-control": "31536000", "x-upsert": "true" },
       body: bytes,
     });
     if (up.ok) url = `${SUPABASE_URL}/storage/v1/object/public/${SHAKE_BUCKET}/${path}`;

@@ -81,6 +81,9 @@ struct Recipe: Codable, Hashable, Identifiable {
     var origin: String?
 
     static let barScanOrigin = "barScan"
+    /// The built-in classics; their photos are rendered once on the server and shared by everyone.
+    static let classicOrigin = "classic"
+    var isClassic: Bool { origin == Self.classicOrigin }
     /// Drinks saved by the first Bar Scan build have no origin but do have a `look`, which only Bar Scan writes.
     var isBarScan: Bool { origin == Self.barScanOrigin || (origin == nil && look != nil) }
 
@@ -94,7 +97,26 @@ enum RecipeBook {
     }
     private static func act(_ t: String) -> RecipeStep { RecipeStep(kind: .action, text: t) }
 
-    static let classics: [Recipe] = [
+    static let classics: [Recipe] = classicSpecs.map { r in
+        var r = r
+        r.origin = Recipe.classicOrigin
+        r.look = classicLooks[r.id]
+        r.photoURL = ClassicPhotos.url(for: r.id)
+        return r
+    }
+
+    private static let classicLooks: [String: String] = [
+        "daiquiri": "A pale, cloudy lime-white sour served up in a chilled coupe, a fine layer of tiny bubbles on top, a thin lime wheel on the rim.",
+        "margarita": "A pale, cloudy citrus-green sour over fresh ice cubes in a rocks glass with a coarse salt rim on half the glass, a lime wedge on the rim.",
+        "whiskeysour": "An amber bourbon sour over ice cubes in a rocks glass, topped with a thick, smooth white egg-white foam dotted with three drops of aromatic bitters.",
+        "negroni": "A clear, glowing ruby-red stirred drink over one large clear ice cube in a rocks glass, a wide orange peel expressed and resting on the cube.",
+        "manhattan": "A clear, deep reddish-amber stirred drink served up in a chilled coupe, one dark cocktail cherry resting at the bottom.",
+        "oldfashioned": "A clear amber bourbon drink over one large clear ice cube in a heavy rocks glass, a wide orange peel resting against the cube.",
+        "martini": "A crystal-clear, ice-cold drink served up in a chilled V-shaped martini glass, a thin lemon twist curled on the rim.",
+        "gimlet": "A pale, slightly cloudy lime-green sour served up in a chilled coupe, a thin lime wheel on the rim.",
+    ]
+
+    private static let classicSpecs: [Recipe] = [
         Recipe(id: "daiquiri", name: "Daiquiri", style: "Shaken · sour", glass: "Coupe", garnish: "Lime wheel", steps: [
             pour("white rum", 2), pour("fresh lime juice", 0.75), pour("simple syrup", 0.5),
             act("Fill the tin with ice"), RecipeStep(kind: .shake, seconds: 12), act("Double strain into a chilled coupe"),

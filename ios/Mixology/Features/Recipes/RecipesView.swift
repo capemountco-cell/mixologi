@@ -139,14 +139,23 @@ struct PageToggle: View {
 struct RecipePhoto: View {
     let recipe: Recipe
     @State private var image: UIImage?
+    @State private var loading = false
     var body: some View {
         // Takes the size it's given and fills it, cropping the photo rather than leaving gaps.
         Color.clear.overlay {
-            if let image { Image(uiImage: image).resizable().scaledToFill() }
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
+            } else if loading && recipe.isClassic {
+                // A classic's first photo is being made (a minute or so, once for everyone).
+                ProgressView().tint(Theme.gold).controlSize(.small)
+            }
         }
         .clipped()
         .task(id: "\(recipe.photo ?? "")|\(recipe.photoURL ?? "")") {
-            image = await DrinkPhotoStore.photo(for: recipe).flatMap(UIImage.init(data:))
+            loading = true
+            let data = await DrinkPhotoStore.photo(for: recipe)
+            loading = false
+            withAnimation(.easeOut(duration: 0.35)) { image = data.flatMap(UIImage.init(data:)) }
         }
     }
 }

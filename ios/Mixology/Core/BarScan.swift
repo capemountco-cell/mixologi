@@ -93,6 +93,7 @@ enum DrinkPhotoStore {
 
     /// The recipe's photo: the local file, else the server copy (cached back to disk for next time).
     static func photo(for r: Recipe) async -> Data? {
+        if r.isClassic { return await ClassicPhotos.photo(for: r) }
         if let f = r.photo, let d = await Task.detached(operation: { Self.load(f) }).value { return d }
         guard let s = r.photoURL, let u = URL(string: s),
               let got = try? await URLSession.shared.data(from: u),

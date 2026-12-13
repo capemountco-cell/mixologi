@@ -5,6 +5,8 @@ import Security
 /// OpenAI and ElevenLabs are called server-side.
 struct MixologyAPI {
     static let endpoint = URL(string: "https://qxicmbqqyedtggaowvrr.supabase.co/functions/v1/mixology-api")!
+    /// Public photos the server keeps (lesson clips, drink photos).
+    static let storageBase = "https://qxicmbqqyedtggaowvrr.supabase.co/storage/v1/object/public/mixology-shake"
 
     var session: URLSession = .shared
     var deviceID: String = DeviceIdentity.id
@@ -138,14 +140,15 @@ struct MixologyAPI {
 
     /// Renders the drink's photo in the house-book style. `references` are JPEGs of house photos.
     /// `restore`: the drink is saved but lost its photo; the server returns one it already has for it, if any.
-    func drinkImage(for r: Recipe, references: [Data], restore: Bool = false) async throws -> (jpeg: Data, url: String?) {
+    func drinkImage(for r: Recipe, references: [Data], restore: Bool = false, cacheKey: String? = nil) async throws -> (jpeg: Data, url: String?) {
         struct Reply: Decodable { var jpeg_base64: String; var url: String? }
         let pours = r.steps.filter { $0.kind == .pour }.map(\.ingredient)
         let pick = GlassGuide.recommend(r)
-        let body: [String: Any] = ["name": r.name, "glass": pick.glass.name, "garnish": r.garnish, "look": r.look ?? r.style,
+        var body: [String: Any] = ["name": r.name, "glass": pick.glass.name, "garnish": r.garnish, "look": r.look ?? r.style,
                                    "ice": pick.ice.rawValue, "fill": pick.fillPhrase,
                                    "ingredients": pours, "references": references.map { $0.base64EncodedString() },
                                    "restore": restore]
+        if let cacheKey { body["cache_key"] = cacheKey }
         let reply = try await send(makeRequest(action: "drink_image", body: body, timeout: 150), as: Reply.self)
         guard let data = Data(base64Encoded: reply.jpeg_base64) else { throw APIError.badResponse }
         return (data, reply.url)
