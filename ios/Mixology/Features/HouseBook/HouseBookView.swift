@@ -94,8 +94,9 @@ struct HouseBookView: View {
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(HouseBook.title.uppercased()).font(.display(40)).tracking(2).foregroundStyle(Theme.text)
-                    .minimumScaleFactor(0.7).lineLimit(1)
+                // Sized to fit the whole name beside the two buttons; shrinks further for long names, never truncates.
+                Text(HouseBook.title.uppercased()).font(.display(28)).tracking(1).foregroundStyle(Theme.text)
+                    .lineLimit(1).minimumScaleFactor(0.5).allowsTightening(true)
                 Text(HouseBook.subtitle).capsLabel(Theme.gold, size: 12)
             }
             Spacer(minLength: 8)
