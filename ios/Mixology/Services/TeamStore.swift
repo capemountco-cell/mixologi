@@ -127,8 +127,11 @@ final class TeamStore {
             self.error = error.localizedDescription
         }
         guard team != nil else { return }
-        await syncPhoto()
-        await reportProgress()
+        // Photo and progress go up in the background: nothing should wait on them.
+        Task {
+            await syncPhoto()
+            await reportProgress()
+        }
     }
 
     // MARK: - Photo and study progress

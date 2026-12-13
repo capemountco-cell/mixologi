@@ -39,6 +39,7 @@ struct LaunchIntroView: View {
         }
         .accessibilityElement()
         .accessibilityLabel("Mixology")
+        .accessibilityIdentifier("launch-intro")
         .task { await play() }
         .onChange(of: loaded) { _, _ in finishIfReady() }
     }
@@ -59,6 +60,12 @@ struct LaunchIntroView: View {
         }
         played = true
         finishIfReady()
+        // Never hold the app behind the intro: leave a moment later even if startup work hasn't reported back.
+        try? await Task.sleep(for: .seconds(1.5))
+        if !finished {
+            finished = true
+            onFinish()
+        }
     }
 
     private func finishIfReady() {
@@ -73,15 +80,21 @@ enum LaunchLoader {
     /// Once per process: SwiftUI may rebuild the root view, but the intro only plays at launch.
     static var played = false
 
-    @MainActor static func run(limit: Double = 3.5) async {
-        await withTaskGroup(of: Void.self) { g in
-            g.addTask { @MainActor in
-                // The house book shows the team's latest specs as soon as the intro lifts.
-                if TeamStore.shared.team != nil { await TeamStore.shared.refresh() }
-            }
-            g.addTask { try? await Task.sleep(for: .seconds(limit)) }
-            await g.next()
-            g.cancelAll()
+    @MainActor private final class Flag { var done = false }
+
+    /// Starts the team check and waits for it at most `limit` seconds. The check keeps running
+    /// past the limit (nothing waits on it), so a slow network can never keep the intro up.
+    @MainActor static func run(limit: Double = 2.5) async {
+        guard TeamStore.shared.team != nil else { return }
+        let flag = Flag()
+        Task { @MainActor in
+            // The house book shows the team's latest specs as soon as the intro lifts.
+            await TeamStore.shared.refresh()
+            flag.done = true
+        }
+        let end = Date().addingTimeInterval(limit)
+        while !flag.done, Date() < end, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 }

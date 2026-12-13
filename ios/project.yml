@@ -101,13 +101,27 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Mixology.app/Mixology
         BUNDLE_LOADER: $(TEST_HOST)
+  MixologyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: MixologyUITests
+    dependencies:
+      - target: Mixology
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.mixology.coach.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Mixology
 schemes:
   Mixology:
     build:
       targets:
         Mixology: all
         MixologyTests: [test]
+        MixologyUITests: [test]
     test:
       targets:
         - MixologyTests
+        - MixologyUITests
       gatherCoverageData: false

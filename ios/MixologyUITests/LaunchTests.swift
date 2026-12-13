@@ -1,0 +1,51 @@
+import XCTest
+
+/// Launches the real app and checks it gets past the intro to a usable screen.
+final class LaunchTests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    private func launch(mode: String, teamState: String? = nil) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-app.onboarded.bar", "YES", "-app.mode", mode, "-app.mode.chosen", "YES"]
+        if let teamState {
+            // Saved team state, as plist data, so the launch runs the team check like a teammate's phone.
+            let hex = Data(teamState.utf8).map { String(format: "%02x", $0) }.joined()
+            app.launchArguments += ["-team.state.v1", "<\(hex)>"]
+        }
+        app.launch()
+        return app
+    }
+
+    private func waitForIntroToLeave(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let intro = app.descendants(matching: .any)["launch-intro"]
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: intro)
+        wait(for: [gone], timeout: 20)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testMixologistLaunchReachesTonight() {
+        let app = launch(mode: "mixologist")
+        waitForIntroToLeave(app)
+        XCTAssertTrue(app.buttons["Me"].waitForExistence(timeout: 5))
+        app.buttons["Me"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "mode")).firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testLeadOnATeamLaunchReachesTonight() {
+        let state = """
+        {"team":{"id":"00000000-0000-4000-8000-000000000000","code":"BDH-7Q2","name":"The Black Door"},
+         "me":{"name":"T. St. John","role":"lead"},
+         "members":[{"key":"a","name":"T. St. John","role":"lead","is_me":true,"seen_latest":true},
+                    {"key":"b","name":"Marcus","role":"member","is_me":false,"seen_latest":false,"memorised":4,"deck_total":18}],
+         "changes":[]}
+        """
+        let app = launch(mode: "lead", teamState: state)
+        waitForIntroToLeave(app)
+        XCTAssertTrue(app.buttons["Team"].waitForExistence(timeout: 5))
+        app.buttons["Team"].tap()
+        app.buttons["Me"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "mode")).firstMatch.waitForExistence(timeout: 5))
+    }
+}
