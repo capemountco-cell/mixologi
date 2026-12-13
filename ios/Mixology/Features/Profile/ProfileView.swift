@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 
+/// Coach, body, backup and reset settings, opened from Me.
 struct ProfileView: View {
     @Environment(\.modelContext) private var context
     @Query private var sessions: [BarSession]
@@ -20,20 +21,10 @@ struct ProfileView: View {
     @State private var talking: HopeTalkRequest?
 
     var body: some View {
-        NavigationStack {
             Form {
                 Section {
-                    Button { showTeam = true } label: {
-                        Label(TeamStore.shared.team.map { "Team · \($0.name)" } ?? "Team & recipe alerts", systemImage: "person.2").frame(minHeight: 44)
-                    }
                     Button { talking = .quiz } label: {
                         Label("Talk to Hope", systemImage: "waveform.circle").frame(minHeight: 44)
-                    }
-                    NavigationLink { ShakeSchoolView() } label: {
-                        Label("Shake School", systemImage: "figure.strengthtraining.functional").frame(minHeight: 44)
-                    }
-                    Button { showChallenges = true } label: {
-                        Label("Challenges & badges", systemImage: "rosette").frame(minHeight: 44)
                     }
                     Button {
                         UserDefaults.standard.removeObject(forKey: "hope.heard.book")
@@ -88,7 +79,8 @@ struct ProfileView: View {
             }
             .scrollContentBackground(.hidden)
             .background(LuxeBackground())
-            .navigationTitle("Profile")
+            .navigationTitle("Hope & settings")
+            .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showChallenges) { ChallengesView().presentationDragIndicator(.visible) }
             .sheet(isPresented: $showTeam) { TeamView() }
             .fullScreenCover(item: $talking) { r in TalkToHopeView(request: r) }
@@ -99,7 +91,6 @@ struct ProfileView: View {
                     status = "Erased local sessions."
                 }
             }
-        }
     }
 
     private func backupNow() async {

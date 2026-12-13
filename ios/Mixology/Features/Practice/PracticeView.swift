@@ -1,7 +1,8 @@
 import SwiftUI
 import SwiftData
 
-struct PracticeView: View {
+/// Camera drills for single techniques (pour, shake, stir…), opened from Practice.
+struct TechniqueDrillsView: View {
     @Query(sort: \BarSession.startedAt, order: .reverse) private var sessions: [BarSession]
     @AppStorage(SettingsKey.name) private var name = ""
     @State private var picked: TechniqueSpec?
@@ -9,13 +10,9 @@ struct PracticeView: View {
     private var stats: Stats { Stats(sessions: sessions.map(\.snapshot)) }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
+        ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    header
                     todayCard
-                    NavigationLink { ShakeSchoolView() } label: { ShakeSchoolCard() }
-                        .buttonStyle(.plain)
                     if let acc = stats.recentPourAccuracy {
                         Card {
                             HStack {
@@ -37,9 +34,9 @@ struct PracticeView: View {
                 .padding(16)
             }
             .background(LuxeBackground())
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("Technique drills")
+            .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $picked) { t in TechniqueSetupSheet(spec: t, personalBest: stats.personalBest(t.id)) }
-        }
     }
 
     private var header: some View {

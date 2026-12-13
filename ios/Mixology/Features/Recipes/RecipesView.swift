@@ -12,6 +12,12 @@ struct RecipesView: View {
 
     enum Page: String, CaseIterable { case recipes = "Recipes", scan = "Bar Scan" }
 
+    /// Opened from Practice: straight onto Bar Scan, or with "Ask Hope" already up.
+    init(startPage: Page = .recipes, ask: Bool = false) {
+        _page = State(initialValue: startPage)
+        _asking = State(initialValue: ask)
+    }
+
     private var stats: Stats { Stats(sessions: sessions.map(\.snapshot)) }
 
     var body: some View {

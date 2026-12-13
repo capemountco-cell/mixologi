@@ -3,6 +3,8 @@ import CoreImage.CIFilterBuiltins
 
 /// Team: the join code and QR, recipe alerts, the "What changed" feed and who's on the team.
 struct TeamView: View {
+    /// True when shown as the lead's Team tab (no close button).
+    var asTab = false
     @State private var store = TeamStore.shared
     @Environment(\.dismiss) private var dismiss
     @AppStorage(TeamStore.alertsKey) private var alertsOn = true
@@ -23,7 +25,7 @@ struct TeamView: View {
                             Text("Team").font(.display(32)).foregroundStyle(Theme.text)
                         }
                         Spacer()
-                        IconButton(symbol: "xmark", label: "Close") { dismiss() }
+                        if !asTab { IconButton(symbol: "xmark", label: "Close") { dismiss() } }
                     }
                     if let team = store.team { joined(team) } else { notJoined }
                     if let e = store.error {
@@ -184,11 +186,7 @@ struct TeamView: View {
         VStack(spacing: 0) {
             ForEach(store.members) { m in
                 HStack(spacing: 12) {
-                    Text(String(m.name.prefix(1)).uppercased())
-                        .font(.brand(14, .medium)).foregroundStyle(Theme.gold)
-                        .frame(width: 38, height: 38)
-                        .background(Circle().fill(Theme.panelRaised))
-                        .overlay(Circle().stroke(Theme.gold.opacity(0.3)))
+                    Avatar(name: m.name, image: m.photo, size: 44, ring: m.is_me == true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(m.name + (m.role == "lead" ? " · Lead" : "") + (m.is_me == true ? " (you)" : ""))
                             .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text)
@@ -291,9 +289,17 @@ struct ChangeDetailView: View {
                 .frame(height: 230)
 
                 VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("\(change.author_name) · \(change.date.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 12) {
+                            Avatar(name: change.author_name, image: change.mine == true ? ProfilePhoto.shared.image : nil, size: 56, ring: true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(change.mine == true ? "\(change.author_name) (you)" : change.author_name)
+                                    .font(.display(20)).foregroundStyle(Theme.text)
+                                Text("Lead · \(change.date.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.system(size: 13)).foregroundStyle(Theme.textDim)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
                         if !change.note.isEmpty {
                             Text("\u{201C}\(change.note)\u{201D}").font(.system(size: 15, weight: .light)).foregroundStyle(Theme.textDim)
                                 .fixedSize(horizontal: false, vertical: true)

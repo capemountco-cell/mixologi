@@ -78,19 +78,24 @@ struct RootView: View {
     @State private var showTeam = false
     @State private var intro = !LaunchLoader.played
     @State private var loaded = false
+    @AppStorage(AppMode.key) private var modeRaw = AppMode.mixologist.rawValue
+    @AppStorage(AppMode.chosenKey) private var modeChosen = false
+    @State private var tab: AppTab = .tonight
+
+    private var mode: AppMode { AppMode(rawValue: modeRaw) ?? .mixologist }
 
     var body: some View {
         Group {
-            if onboarded {
-                TabView {
-                    PracticeView().tabItem { Label("Craft", systemImage: "drop") }
-                    HouseBookView().tabItem { Label("Book", systemImage: "book.closed") }
-                    RecipesView().tabItem { Label("Recipes", systemImage: "wineglass") }
-                    StatsView().tabItem { Label("History", systemImage: "chart.line.uptrend.xyaxis") }
-                    ProfileView().tabItem { Label("Profile", systemImage: "person.crop.circle") }
+            if !onboarded {
+                OnboardingView { onboarded = true }
+            } else if !modeChosen {
+                ChooseModeView { m in
+                    modeRaw = m.rawValue
+                    tab = m == .lead && team.team == nil ? .team : .tonight
+                    withAnimation(.easeOut(duration: 0.3)) { modeChosen = true }
                 }
             } else {
-                OnboardingView { onboarded = true }
+                mainTabs
             }
         }
         .onChange(of: phase) { _, p in
@@ -137,6 +142,38 @@ struct RootView: View {
             LaunchLoader.played = true
             await LaunchLoader.run()
             loaded = true
+        }
+    }
+
+    private var mainTabs: some View {
+        let tabs = AppTab.tabs(for: mode)
+        return TabView(selection: $tab) {
+            ForEach(tabs) { t in
+                screen(t)
+                    .tag(t)
+                    .toolbar(.hidden, for: .tabBar)
+                    .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: IconTabBar.height) }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            IconTabBar(tabs: tabs, selection: $tab,
+                       badges: team.unseen.contains { $0.mine != true } ? [.tonight: team.unseen.count] : [:])
+        }
+        .environment(\.openTab) { t in
+            withAnimation(.easeOut(duration: 0.2)) { tab = tabs.contains(t) ? t : .me }
+        }
+        .onChange(of: modeRaw) { _, _ in
+            if !AppTab.tabs(for: mode).contains(tab) { tab = .tonight }
+        }
+    }
+
+    @ViewBuilder private func screen(_ t: AppTab) -> some View {
+        switch t {
+        case .tonight: TonightView()
+        case .team: TeamView(asTab: true)
+        case .book: HouseBookView()
+        case .practice: PracticeHubView()
+        case .me: MeView()
         }
     }
 }

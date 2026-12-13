@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Observation
 import UserNotifications
 import BackgroundTasks
@@ -66,7 +67,7 @@ final class TeamStore {
 
     private var memberName: String {
         let n = UserDefaults.standard.string(forKey: SettingsKey.name) ?? ""
-        return n.isEmpty ? "Bartender" : n
+        return n.isEmpty ? "Mixologist" : n
     }
 
     // MARK: - Actions
@@ -175,13 +176,24 @@ final class TeamStore {
 
     static func notify(_ c: TeamChange) async {
         let content = UNMutableNotificationContent()
-        content.title = "\(c.drink_name) changed"
+        // Reads like a message from the person who made the change.
+        content.title = c.author_name
+        content.subtitle = "Changed \(c.drink_name)"
         var body = c.summary
-        if !c.note.isEmpty { body += "\n\(c.author_name): \u{201C}\(c.note)\u{201D}" }
+        if !c.note.isEmpty { body += " \u{201C}\(c.note)\u{201D}" }
         content.body = body
         content.sound = .default
         content.threadIdentifier = "team-changes"
         content.userInfo = ["change_id": c.id]
+        // The drink's photo as the notification thumbnail.
+        if let name = HouseBook.drink(c.drink_id)?.photo, let img = UIImage(named: name),
+           let jpeg = img.jpegData(compressionQuality: 0.8) {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("change-\(c.id).jpg")
+            if (try? jpeg.write(to: file)) != nil,
+               let a = try? UNNotificationAttachment(identifier: "drink", url: file, options: nil) {
+                content.attachments = [a]
+            }
+        }
         let req = UNNotificationRequest(identifier: "change-" + c.id, content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(req)
     }
