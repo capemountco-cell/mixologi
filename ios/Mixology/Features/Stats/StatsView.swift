@@ -3,6 +3,8 @@ import SwiftData
 import Charts
 
 struct StatsView: View {
+    /// True when pushed inside another screen's navigation.
+    var embedded = false
     @Query(sort: \BarSession.startedAt, order: .reverse) private var sessions: [BarSession]
     @State private var filter: String = "all"
 
@@ -10,7 +12,7 @@ struct StatsView: View {
     private var filtered: [BarSession] { filter == "all" ? sessions : filter == "recipes" ? sessions.filter { $0.mode == .recipe } : sessions.filter { $0.refID == filter } }
 
     var body: some View {
-        NavigationStack {
+        MaybeStack(embedded: embedded) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("PROGRESS").font(.display(40)).foregroundStyle(Theme.text)
@@ -40,7 +42,8 @@ struct StatsView: View {
                 .padding(16)
             }
             .background(LuxeBackground())
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(embedded ? .visible : .hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: UUID.self) { id in
                 if let s = sessions.first(where: { $0.id == id }) { SessionDetailView(session: s) }
             }

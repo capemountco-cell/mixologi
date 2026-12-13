@@ -48,4 +48,25 @@ final class LaunchTests: XCTestCase {
         app.buttons["Me"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "mode")).firstMatch.waitForExistence(timeout: 5))
     }
+
+    func testPushedScreensKeepTheTabBar() {
+        let app = launch(mode: "mixologist")
+        waitForIntroToLeave(app)
+        XCTAssertTrue(app.buttons["Practice"].waitForExistence(timeout: 5))
+        app.buttons["Practice"].tap()
+        let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Saved recipes")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        saved.tap()
+        XCTAssertTrue(app.staticTexts["RECIPES"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Me"].isHittable, "The tab bar should stay on the Recipes screen")
+        app.buttons["Me"].tap()
+        let history = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "history")).firstMatch
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        history.tap()
+        XCTAssertTrue(app.staticTexts["PROGRESS"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Tonight"].isHittable, "The tab bar should stay on History")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
 }

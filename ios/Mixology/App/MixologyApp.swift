@@ -138,8 +138,8 @@ struct RootView: View {
             }
         }
         .animation(.spring(duration: 0.4), value: team.toast?.id)
-        .sheet(item: Binding(get: { team.opening }, set: { team.opening = $0 })) { c in
-            NavigationStack { ChangeDetailView(change: c) }
+        .onChange(of: team.opening?.id) { _, id in
+            if id != nil, modeChosen { tab = .tonight }
         }
         .sheet(isPresented: $showTeam) { TeamView() }
         .onOpenURL { url in

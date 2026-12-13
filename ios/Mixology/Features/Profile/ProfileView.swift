@@ -81,8 +81,8 @@ struct ProfileView: View {
             .background(LuxeBackground())
             .navigationTitle("Hope & settings")
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $showChallenges) { ChallengesView().presentationDragIndicator(.visible) }
-            .sheet(isPresented: $showTeam) { TeamView() }
+            .navigationDestination(isPresented: $showChallenges) { ChallengesView(embedded: true) }
+            .navigationDestination(isPresented: $showTeam) { TeamView(embedded: true) }
             .fullScreenCover(item: $talking) { r in TalkToHopeView(request: r) }
             .confirmationDialog("Erase \(sessions.count) sessions?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Erase", role: .destructive) {

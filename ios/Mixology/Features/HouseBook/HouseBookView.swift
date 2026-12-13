@@ -81,10 +81,10 @@ struct HouseBookView: View {
                 HopeDock(id: "book", line: "This is your house book. Tap Study now and I'll quiz you on whatever's due tonight. Tap any drink to hear its spec, or build it with me on camera.")
             }
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(item: $picked) { d in
+            .navigationDestination(item: $picked) { d in
                 HouseDrinkDetail(drink: d) { study = StudyRequest(drinks: [team.drink(d.id) ?? d], mode: .full) }
             }
-            .sheet(isPresented: $showTeam) { TeamView() }
+            .navigationDestination(isPresented: $showTeam) { TeamView(embedded: true) }
             .sheet(item: $editing) { d in SpecEditorView(drink: d) }
             .fullScreenCover(item: $talking) { r in TalkToHopeView(request: r) }
             .fullScreenCover(item: $study) { r in StudyView(drinks: r.drinks, mode: r.mode) }

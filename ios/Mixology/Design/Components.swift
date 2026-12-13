@@ -191,3 +191,14 @@ struct Wordmark: View {
             .accessibilityLabel("Mixology")
     }
 }
+
+/// Wraps a screen in its own NavigationStack only when it isn't already inside one
+/// (pushed screens keep the bottom tab bar; sheets cover it).
+struct MaybeStack<Content: View>: View {
+    var embedded: Bool
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if embedded { content } else { NavigationStack { content } }
+    }
+}

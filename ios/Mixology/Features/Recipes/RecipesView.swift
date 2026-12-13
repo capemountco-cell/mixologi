@@ -21,7 +21,7 @@ struct RecipesView: View {
     private var stats: Stats { Stats(sessions: sessions.map(\.snapshot)) }
 
     var body: some View {
-        NavigationStack {
+        Group {
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -47,8 +47,8 @@ struct RecipesView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(LuxeBackground())
-            .toolbar(.hidden, for: .navigationBar)
-            .sheet(item: $picked) { r in RecipeDetailSheet(recipe: r, personalBest: stats.personalBest(r.id)) }
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $picked) { r in RecipeDetailSheet(recipe: r, personalBest: stats.personalBest(r.id)) }
             .sheet(isPresented: $asking) { AskHopeSheet { r in picked = r } }
         }
     }
@@ -215,7 +215,6 @@ struct RecipeDetailSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Capsule().fill(Theme.chip).frame(width: 40, height: 5).frame(maxWidth: .infinity)
                 if shown.photo != nil || shown.photoURL != nil || healing || healError != nil {
                     ZStack {
                         Theme.panel

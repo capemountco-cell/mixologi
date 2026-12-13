@@ -5,6 +5,8 @@ import CoreImage.CIFilterBuiltins
 struct TeamView: View {
     /// True when shown as the lead's Team tab (no close button).
     var asTab = false
+    /// True when pushed inside another screen's navigation (keeps the tab bar; system back button).
+    var embedded = false
     @State private var store = TeamStore.shared
     @Environment(\.dismiss) private var dismiss
     @AppStorage(TeamStore.alertsKey) private var alertsOn = true
@@ -16,7 +18,7 @@ struct TeamView: View {
     @State private var confirmLeave = false
 
     var body: some View {
-        NavigationStack {
+        MaybeStack(embedded: embedded) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack {
@@ -25,7 +27,7 @@ struct TeamView: View {
                             Text("Team").font(.display(32)).foregroundStyle(Theme.text)
                         }
                         Spacer()
-                        if !asTab { IconButton(symbol: "xmark", label: "Close") { dismiss() } }
+                        if !asTab && !embedded { IconButton(symbol: "xmark", label: "Close") { dismiss() } }
                     }
                     if let team = store.team { joined(team) } else { notJoined }
                     if let e = store.error {
@@ -37,7 +39,8 @@ struct TeamView: View {
                 .padding(.bottom, 30)
             }
             .background(LuxeBackground())
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(embedded ? .visible : .hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
             .refreshable { await store.refresh(alerting: false) }
             .task {
                 if let c = store.joinCode { codeField = c; store.joinCode = nil }

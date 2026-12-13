@@ -43,8 +43,8 @@ struct TonightView: View {
             .background(LuxeBackground())
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { if team.team != nil { await team.refresh(alerting: false) } }
-            .sheet(item: $opening) { c in NavigationStack { ChangeDetailView(change: c) } }
-            .sheet(item: $picked) { d in
+            .navigationDestination(item: $opening) { c in ChangeDetailView(change: c) }
+            .navigationDestination(item: $picked) { d in
                 HouseDrinkDetail(drink: d) { study = StudyRequest(drinks: [team.drink(d.id) ?? d], mode: .full) }
             }
             .sheet(isPresented: $pickingDrink) {
@@ -56,6 +56,12 @@ struct TonightView: View {
             .sheet(item: $editing) { d in SpecEditorView(drink: d) }
             .fullScreenCover(item: $study) { r in StudyView(drinks: r.drinks, mode: r.mode) }
             .fullScreenCover(item: $talking) { r in TalkToHopeView(request: r) }
+            .onChange(of: team.opening?.id, initial: true) { _, id in
+                // A tapped notification or banner: show that change here, with the tab bar.
+                guard id != nil, let c = team.opening else { return }
+                team.opening = nil
+                opening = c
+            }
             .onChange(of: team.wantsChangeSpec, initial: true) { _, want in
                 guard want else { return }
                 team.wantsChangeSpec = false

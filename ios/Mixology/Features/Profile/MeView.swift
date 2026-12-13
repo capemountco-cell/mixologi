@@ -45,11 +45,11 @@ struct MeView: View {
                     WidgetWriter.update()
                 }
             }
-            .sheet(item: $sheet) { s in
+            .navigationDestination(item: $sheet) { s in
                 switch s {
-                case .team: TeamView()
-                case .history: StatsView()
-                case .challenges: ChallengesView().presentationDragIndicator(.visible)
+                case .team: TeamView(embedded: true)
+                case .history: StatsView(embedded: true)
+                case .challenges: ChallengesView(embedded: true)
                 }
             }
         }

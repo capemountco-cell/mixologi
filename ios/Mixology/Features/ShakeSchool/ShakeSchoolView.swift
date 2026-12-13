@@ -45,7 +45,7 @@ struct ShakeSchoolView: View {
                 if let next { picked = next }
             }
         }
-        .sheet(isPresented: $showStudio) { ShakeStudioView() }
+        .navigationDestination(isPresented: $showStudio) { ShakeStudioView(embedded: true) }
     }
 
     private var header: some View {

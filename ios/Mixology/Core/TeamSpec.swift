@@ -1,7 +1,7 @@
 import Foundation
 
 /// The editable part of a house drink: what a team lead can change and what gets sent to the team.
-struct DrinkSpec: Codable, Equatable {
+struct DrinkSpec: Codable, Hashable {
     var ingredients: [HouseIngredient]
     var glass: String
     var ice: String
@@ -137,7 +137,7 @@ enum SpecDiff {
 }
 
 /// A published change from the team feed.
-struct TeamChange: Codable, Identifiable, Equatable {
+struct TeamChange: Codable, Identifiable, Hashable {
     var id: String
     var drink_id: String
     var drink_name: String

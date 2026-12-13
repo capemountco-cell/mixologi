@@ -2,13 +2,15 @@ import SwiftUI
 import SwiftData
 
 struct ChallengesView: View {
+    /// True when pushed inside another screen's navigation.
+    var embedded = false
     @Query private var sessions: [BarSession]
     static let weeklyGoal = 60
 
     private var stats: Stats { Stats(sessions: sessions.map(\.snapshot)) }
 
     var body: some View {
-        NavigationStack {
+        MaybeStack(embedded: embedded) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("CHALLENGES").font(.display(40)).foregroundStyle(Theme.text)
@@ -23,7 +25,8 @@ struct ChallengesView: View {
                 .padding(16)
             }
             .background(LuxeBackground())
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(embedded ? .visible : .hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 

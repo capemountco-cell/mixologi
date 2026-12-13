@@ -53,7 +53,7 @@ struct PracticeHubView: View {
             }
             .background(LuxeBackground())
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(item: $recipes) { r in
+            .navigationDestination(item: $recipes) { r in
                 switch r {
                 case .saved: RecipesView()
                 case .scan: RecipesView(startPage: .scan)

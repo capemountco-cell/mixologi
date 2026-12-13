@@ -3,6 +3,8 @@ import SwiftUI
 /// Team leads: review each lesson's Seedance clip, re-render one that isn't right (with an optional note for the
 /// prompt), and approve the ones the team should see.
 struct ShakeStudioView: View {
+    /// True when pushed inside another screen's navigation.
+    var embedded = false
     @Environment(\.dismiss) private var dismiss
     @State private var store = ShakeSchoolStore.shared
     @State private var previewing: ShakeLesson?
@@ -11,7 +13,7 @@ struct ShakeStudioView: View {
     @State private var busy: String?
 
     var body: some View {
-        NavigationStack {
+        MaybeStack(embedded: embedded) {
             List {
                 Section {
                     Text("Each clip is a 5-second Seedance render of the move, set in your bar. New renders stay hidden from the team until you approve them.")
@@ -32,7 +34,7 @@ struct ShakeStudioView: View {
             .navigationTitle("Lesson videos")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+                if !embedded { ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { Task { await store.refresh() } } label: { Image(systemName: "arrow.clockwise") }
                         .accessibilityLabel("Refresh")
