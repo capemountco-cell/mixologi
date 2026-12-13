@@ -96,7 +96,7 @@ struct HouseBookView: View {
             ScreenHeader(title: HouseBook.title) {
                 RoundIconButton(symbol: "waveform", label: "Talk to Hope") { talking = .quiz }
             } trailing: {
-                RoundIconButton(symbol: "person.2", label: team.unseen.isEmpty ? "Team" : "Team, \(team.unseen.count) new changes") { showTeam = true }
+                RoundIconButton(symbol: "person.2", label: team.unseen.isEmpty ? "Your team" : "Your team, \(team.unseen.count) new changes") { showTeam = true }
                     .overlay(alignment: .topTrailing) {
                         if !team.unseen.isEmpty {
                             Text("\(team.unseen.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(.black)
