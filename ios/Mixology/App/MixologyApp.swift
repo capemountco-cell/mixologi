@@ -76,6 +76,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
     @State private var team = TeamStore.shared
     @State private var showTeam = false
+    @State private var intro = !LaunchLoader.played
+    @State private var loaded = false
 
     var body: some View {
         Group {
@@ -120,6 +122,21 @@ struct RootView: View {
             guard let code = TeamCode.from(url: url) else { return }
             team.joinCode = code
             showTeam = true
+        }
+        .overlay {
+            if intro {
+                LaunchIntroView(loaded: loaded) {
+                    withAnimation(.easeOut(duration: 0.45)) { intro = false }
+                }
+                .transition(.opacity)
+                .zIndex(1)
+            }
+        }
+        .task {
+            guard intro else { return }
+            LaunchLoader.played = true
+            await LaunchLoader.run()
+            loaded = true
         }
     }
 }
