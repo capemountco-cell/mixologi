@@ -11,6 +11,11 @@
 //   list_sessions   -> restore this install's sessions
 //   team_create / team_join / team_leave / team_state / team_publish / team_seen
 //                   -> bar teams: a join code, members, and a "What changed" feed of recipe changes
+//   team_photo      -> set or remove your profile photo for your team (JPEG, base64)
+//   team_progress   -> report how much of the house book you have memorised
+//   team_remind     -> team leads only: nudge teammates who haven't opened the latest change
+//                      (delivered in their next team_state as `reminders`)
+//   house_book      -> live house-book overrides (drink id -> spec), so recipe fixes go live without an app update
 //   shake_clips     -> Shake School lesson videos (finishes any Seedance renders that are done)
 //   shake_generate  -> team leads only: render a lesson clip with Seedance on Replicate
 //                      (also drink tutorials: lesson_id "drink:<id>:<step>", an overhead clip of one build step)
@@ -87,6 +92,14 @@ Deno.serve(async (req) => {
         return await teamPublish(body);
       case "team_seen":
         return await teamSeen(body);
+      case "team_photo":
+        return await teamPhoto(body);
+      case "team_progress":
+        return await teamProgress(body);
+      case "team_remind":
+        return await teamRemind(body);
+      case "house_book":
+        return await houseBook();
       case "shake_clips":
         return await shakeClips(body);
       case "shake_generate":
@@ -460,7 +473,7 @@ async function teamState(b: Record<string, unknown>) {
   const now = new Date().toISOString();
   const [team, members, changes] = await Promise.all([
     rest(`mixology_teams?id=eq.${m.team_id}&select=id,code,name`),
-    rest(`mixology_team_members?team_id=eq.${m.team_id}&select=device_id,name,role,joined_at,last_active_at&order=joined_at.asc`),
+    rest(`mixology_team_members?team_id=eq.${m.team_id}&select=device_id,name,role,joined_at,last_active_at,photo_url,memorised,deck_total,progress_at&order=joined_at.asc`),
     rest(`mixology_recipe_changes?team_id=eq.${m.team_id}&select=id,drink_id,drink_name,version,author_device,author_name,note,changes,spec,created_at&order=created_at.desc&limit=60`),
     rest(`mixology_team_members?team_id=eq.${m.team_id}&device_id=eq.${encodeURIComponent(device)}`, "PATCH", { last_active_at: now }),
   ]);
@@ -474,14 +487,35 @@ async function teamState(b: Record<string, unknown>) {
     seenBy.get(s.change_id)!.add(s.device_id);
   }
   const latest = changes?.[0]?.id as string | undefined;
+  const photoOf = new Map<string, string | null>((members ?? []).map((x: Record<string, string>) => [x.device_id, x.photo_url ?? null]));
+  // Nudges from a lead waiting for this install: handed over once, then marked delivered.
+  let reminders: Record<string, unknown>[] = [];
+  try {
+    const due = await rest(`mixology_reminders?to_device=eq.${encodeURIComponent(device)}&team_id=eq.${m.team_id}&delivered_at=is.null&select=id,from_device,from_name,drink_name,change_id,created_at&order=created_at.asc&limit=10`);
+    if (due?.length) {
+      reminders = due.map((r: Record<string, string>) => ({
+        id: r.id, from_name: r.from_name, from_photo: photoOf.get(r.from_device) ?? null,
+        drink_name: r.drink_name, change_id: r.change_id, created_at: r.created_at,
+      }));
+      await rest(`mixology_reminders?id=in.(${due.map((r: { id: string }) => r.id).join(",")})`, "PATCH", { delivered_at: now });
+    }
+  } catch {
+    reminders = [];
+  }
   const out = {
     team: team?.[0],
     me: { name: m.name, role: m.role },
     members: (members ?? []).map((x: Record<string, string>) => ({
+      key: memberKey(m.team_id, x.device_id),
       name: x.name,
       role: x.role,
       is_me: x.device_id === device,
       last_active_at: x.last_active_at,
+      joined_at: x.joined_at,
+      photo_url: x.photo_url ?? null,
+      memorised: x.memorised ?? null,
+      deck_total: x.deck_total ?? null,
+      progress_at: x.progress_at ?? null,
       seen_latest: latest ? (seenBy.get(latest)?.has(x.device_id) ?? false) || changes[0].author_device === x.device_id : true,
     })),
     changes: (changes ?? []).map((c: Record<string, unknown>) => {
@@ -490,9 +524,11 @@ async function teamState(b: Record<string, unknown>) {
       return {
         id: c.id, drink_id: c.drink_id, drink_name: c.drink_name, version: c.version, author_name: c.author_name,
         note: c.note, changes: c.changes, spec: c.spec, created_at: c.created_at,
+        author_photo: photoOf.get(String(c.author_device)) ?? null,
         mine: byMe, seen_by_me: byMe || set.has(device), seen_count: set.size + (set.has(String(c.author_device)) ? 0 : 1),
       };
     }),
+    reminders,
   };
   return json(out);
 }
@@ -532,6 +568,97 @@ async function teamSeen(b: Record<string, unknown>) {
   const rows = (valid ?? []).map((v: { id: string }) => ({ change_id: v.id, device_id: device }));
   if (rows.length) await rest("mixology_change_seen?on_conflict=change_id,device_id", "POST", rows, "resolution=ignore-duplicates");
   return json({ ok: true, marked: rows.length });
+}
+
+// A stable, non-reversible id for a teammate, so a lead can pick who to remind without seeing device ids.
+function memberKey(team: string, device: string) {
+  let h = 2166136261;
+  for (const ch of `${team}:${device}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  let h2 = 5381;
+  for (const ch of `${device}:${team}`) h2 = (Math.imul(h2, 33) ^ ch.charCodeAt(0)) >>> 0;
+  return h.toString(36) + h2.toString(36);
+}
+
+async function teamPhoto(b: Record<string, unknown>) {
+  const device = deviceOf(b);
+  if (!device) return json({ error: "missing_device_id" }, 400);
+  const m = await membershipOf(device);
+  if (!m) return json({ error: "Join a team first." }, 403);
+  const filter = `mixology_team_members?team_id=eq.${m.team_id}&device_id=eq.${encodeURIComponent(device)}`;
+  if (b.remove === true) {
+    await rest(filter, "PATCH", { photo_url: null });
+    return json({ ok: true, photo_url: null });
+  }
+  const b64 = String(b.photo_b64 ?? "");
+  if (!b64 || b64.length > 700_000) return json({ error: "That photo is too big." }, 400);
+  let bytes: Uint8Array;
+  try {
+    bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  } catch {
+    return json({ error: "bad_photo" }, 400);
+  }
+  if (bytes.length < 200 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return json({ error: "Photos must be JPEG." }, 400);
+  // Random path: no device id in public URLs, and a new address on every change so phones don't show a stale face.
+  const path = `avatars/${crypto.randomUUID()}.jpg`;
+  const up = await fetch(`${SUPABASE_URL}/storage/v1/object/${SHAKE_BUCKET}/${path}`, {
+    method: "POST",
+    headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "image/jpeg", "cache-control": "31536000" },
+    body: bytes,
+  });
+  if (!up.ok) return json({ error: `storage_${up.status}` }, 502);
+  const url = `${SUPABASE_URL}/storage/v1/object/public/${SHAKE_BUCKET}/${path}`;
+  const prev = (await rest(`${filter}&select=photo_url`))?.[0]?.photo_url as string | undefined;
+  await rest(filter, "PATCH", { photo_url: url });
+  const marker = `/object/public/${SHAKE_BUCKET}/`;
+  if (prev && prev.includes(marker + "avatars/")) {
+    const old = prev.split(marker)[1];
+    await fetch(`${SUPABASE_URL}/storage/v1/object/${SHAKE_BUCKET}/${old}`, {
+      method: "DELETE", headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` },
+    }).catch(() => null);
+  }
+  return json({ ok: true, photo_url: url });
+}
+
+async function teamProgress(b: Record<string, unknown>) {
+  const device = deviceOf(b);
+  if (!device) return json({ error: "missing_device_id" }, 400);
+  const m = await membershipOf(device);
+  if (!m) return json({ ok: true });
+  const total = Math.max(0, Math.min(500, Math.round(Number(b.total) || 0)));
+  const memorised = Math.max(0, Math.min(total, Math.round(Number(b.memorised) || 0)));
+  await rest(`mixology_team_members?team_id=eq.${m.team_id}&device_id=eq.${encodeURIComponent(device)}`, "PATCH",
+    { memorised, deck_total: total, progress_at: new Date().toISOString() });
+  return json({ ok: true });
+}
+
+async function teamRemind(b: Record<string, unknown>) {
+  const device = deviceOf(b);
+  if (!device) return json({ error: "missing_device_id" }, 400);
+  const m = await membershipOf(device);
+  if (!m) return json({ error: "Join a team first." }, 403);
+  if (m.role !== "lead") return json({ error: "Only a team lead can send reminders." }, 403);
+  const latest = (await rest(`mixology_recipe_changes?team_id=eq.${m.team_id}&select=id,drink_name,author_device&order=created_at.desc&limit=1`))?.[0];
+  if (!latest) return json({ error: "There's no change to remind people about yet." }, 400);
+  const members = (await rest(`mixology_team_members?team_id=eq.${m.team_id}&select=device_id`)) ?? [];
+  const seen = new Set(((await rest(`mixology_change_seen?change_id=eq.${latest.id}&select=device_id`)) ?? []).map((s: { device_id: string }) => s.device_id));
+  const keys = new Set((Array.isArray(b.member_keys) ? b.member_keys : []).map(String).slice(0, 100));
+  let targets = members.map((x: { device_id: string }) => x.device_id)
+    .filter((d: string) => d !== device && d !== latest.author_device && !seen.has(d));
+  if (keys.size) targets = targets.filter((d: string) => keys.has(memberKey(m.team_id, d)));
+  if (!targets.length) return json({ ok: true, sent: 0 });
+  // At most one waiting nudge per person: don't stack them up if the lead taps twice.
+  const waiting = new Set(((await rest(`mixology_reminders?team_id=eq.${m.team_id}&delivered_at=is.null&select=to_device`)) ?? [])
+    .map((r: { to_device: string }) => r.to_device));
+  const rows = targets.filter((d: string) => !waiting.has(d)).map((d: string) => ({
+    team_id: m.team_id, from_device: device, from_name: m.name, to_device: d, drink_name: latest.drink_name, change_id: latest.id,
+  }));
+  if (rows.length) await rest("mixology_reminders", "POST", rows);
+  return json({ ok: true, sent: targets.length });
+}
+
+async function houseBook() {
+  const row = (await rest("mixology_house_book?id=eq.default&select=version,specs,note,updated_at"))?.[0];
+  return json(row ?? { version: 0, specs: {}, note: "", updated_at: null });
 }
 
 // ---------- Session backup ----------

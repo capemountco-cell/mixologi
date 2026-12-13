@@ -88,8 +88,3 @@ struct Avatar: View {
         .accessibilityLabel(seen ? name : "\(name), not seen yet")
     }
 }
-
-extension TeamStore.Member {
-    /// This phone's own photo for "me"; teammates show their initial until photos sync.
-    @MainActor var photo: UIImage? { is_me == true ? ProfilePhoto.shared.image : nil }
-}

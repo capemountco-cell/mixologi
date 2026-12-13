@@ -17,6 +17,14 @@ targets:
     platform: iOS
     sources:
       - path: Mixology
+      - path: Shared
+    dependencies:
+      - target: MixologyWidgets
+    entitlements:
+      path: Mixology/Mixology.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.mixology.coach]
+        com.apple.developer.usernotifications.communication: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.mixology.coach
@@ -48,9 +56,38 @@ targets:
         UIAppFonts: [Montserrat-Light.ttf, Montserrat-Regular.ttf, Montserrat-Medium.ttf, Montserrat-SemiBold.ttf]
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [app.mixology.coach.team-refresh]
+        NSUserActivityTypes: [INSendMessageIntent]
         CFBundleURLTypes:
           - CFBundleURLName: app.mixology.coach.join
             CFBundleURLSchemes: [mixology]
+  MixologyWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: MixologyWidgets
+      - path: Shared
+      - path: Mixology/Resources/Fonts
+        buildPhase: resources
+    entitlements:
+      path: MixologyWidgets/MixologyWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.mixology.coach]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.mixology.coach.widgets
+        PRODUCT_NAME: MixologyWidgets
+        INFOPLIST_FILE: MixologyWidgets/Info.plist
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+    info:
+      path: MixologyWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Mixology
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        UIAppFonts: [Montserrat-Light.ttf, Montserrat-Regular.ttf, Montserrat-Medium.ttf, Montserrat-SemiBold.ttf]
   MixologyTests:
     type: bundle.unit-test
     platform: iOS

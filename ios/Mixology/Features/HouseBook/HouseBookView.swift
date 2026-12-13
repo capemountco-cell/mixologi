@@ -23,6 +23,8 @@ final class MemoryStore {
     func record(_ id: String, correct: Bool) {
         deck.record(id, correct: correct)
         if let data = try? JSONEncoder().encode(deck) { UserDefaults.standard.set(data, forKey: Self.key) }
+        WidgetWriter.setNeedsUpdate()
+        Task { await TeamStore.shared.reportProgress() }
     }
 
     var ids: [String] { HouseBook.drinks.map(\.id) }  // ids never change with team edits

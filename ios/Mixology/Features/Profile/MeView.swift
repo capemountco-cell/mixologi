@@ -7,6 +7,9 @@ struct MeView: View {
     @AppStorage(SettingsKey.name) private var name = ""
     @AppStorage(AppMode.key) private var modeRaw = AppMode.mixologist.rawValue
     @AppStorage(TeamStore.alertsKey) private var specAlerts = true
+    @AppStorage(LeadAlerts.key(.seen)) private var seenAlerts = true
+    @AppStorage(LeadAlerts.key(.behind)) private var behindAlerts = true
+    @AppStorage(LeadAlerts.key(.joined)) private var joinedAlerts = true
     @State private var photo = ProfilePhoto.shared
     @State private var team = TeamStore.shared
     @State private var pick: PhotosPickerItem?
@@ -38,6 +41,8 @@ struct MeView: View {
                 Task {
                     if let data = try? await item.loadTransferable(type: Data.self) { photo.set(data) }
                     pick = nil
+                    await team.syncPhoto()
+                    WidgetWriter.update()
                 }
             }
             .sheet(item: $sheet) { s in
@@ -65,7 +70,10 @@ struct MeView: View {
             .accessibilityLabel(photo.image == nil ? "Add your photo" : "Change your photo")
             .contextMenu {
                 if photo.image != nil {
-                    Button("Remove photo", systemImage: "trash", role: .destructive) { photo.remove() }
+                    Button("Remove photo", systemImage: "trash", role: .destructive) {
+                        photo.remove()
+                        Task { await team.syncPhoto() }
+                    }
                 }
             }
             VStack(alignment: .leading, spacing: 3) {
@@ -77,7 +85,8 @@ struct MeView: View {
                     .accessibilityLabel("Your name")
                 Text("\(mode.title)\(team.team.map { " · \($0.name)" } ?? "")")
                     .font(.system(size: 14)).foregroundStyle(Theme.textDim)
-                Text("Shown on every change you make").font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                Text(team.team == nil ? "Shown on every change you make" : "Your team sees this photo and name")
+                    .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
             }
         }
     }
@@ -114,18 +123,33 @@ struct MeView: View {
     private var alerts: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Alerts").capsLabel(Theme.textDim)
-            Toggle(isOn: $specAlerts) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Spec changes").font(.system(size: 16)).foregroundStyle(Theme.text)
-                    Text(mode == .lead ? "When another lead changes a drink" : "When a lead changes a drink you know")
-                        .font(.system(size: 13)).foregroundStyle(Theme.textDim)
+            VStack(spacing: 0) {
+                alertToggle($specAlerts, "Spec changes",
+                            mode == .lead ? "When another lead changes a drink, and reminders" : "When a lead changes a drink, and their reminders")
+                if mode == .lead {
+                    divider
+                    alertToggle($seenAlerts, "Seen your change", "When someone opens a change you made")
+                    divider
+                    alertToggle($behindAlerts, "Not caught up", "When people still haven't opened it after 12 hours")
+                    divider
+                    alertToggle($joinedAlerts, "Someone joined", "When a new person joins your team")
                 }
             }
-            .tint(Theme.gold)
-            .padding(.horizontal, 16).padding(.vertical, 12)
             .glass(18)
-            .onChange(of: specAlerts) { _, on in if on { Task { await TeamStore.requestAlertPermission() } } }
         }
+    }
+
+    private func alertToggle(_ on: Binding<Bool>, _ title: String, _ sub: String) -> some View {
+        Toggle(isOn: on) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 16)).foregroundStyle(Theme.text)
+                Text(sub).font(.system(size: 13)).foregroundStyle(Theme.textDim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(Theme.gold)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .onChange(of: on.wrappedValue) { _, isOn in if isOn { Task { await TeamStore.requestAlertPermission() } } }
     }
 
     private var links: some View {

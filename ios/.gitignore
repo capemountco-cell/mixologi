@@ -3,3 +3,6 @@ Mixology/Info.plist
 build/
 DerivedData/
 *.ipa
+MixologyWidgets/Info.plist
+Mixology/Mixology.entitlements
+MixologyWidgets/MixologyWidgets.entitlements

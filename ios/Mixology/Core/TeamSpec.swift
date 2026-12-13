@@ -150,6 +150,8 @@ struct TeamChange: Codable, Identifiable, Equatable {
     var mine: Bool?
     var seen_by_me: Bool?
     var seen_count: Int?
+    /// The author's team photo (a public URL), when they've set one.
+    var author_photo: String?
 
     var date: Date {
         let f = ISO8601DateFormatter()

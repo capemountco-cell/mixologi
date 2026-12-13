@@ -394,3 +394,16 @@ enum HouseBook {
 
     static func drink(_ id: String) -> HouseDrink? { drinks.first { $0.id == id } }
 }
+
+extension HouseIngredient {
+    private enum LenientKeys: String, CodingKey { case amount, item, batched, stage }
+
+    /// Server-written specs may leave out `batched` and `stage`; they default to an unbatched tin pour.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: LenientKeys.self)
+        self.init(amount: try c.decode(String.self, forKey: .amount),
+                  item: try c.decode(String.self, forKey: .item),
+                  batched: try c.decodeIfPresent(Bool.self, forKey: .batched) ?? false,
+                  stage: try c.decodeIfPresent(Stage.self, forKey: .stage) ?? .tin)
+    }
+}

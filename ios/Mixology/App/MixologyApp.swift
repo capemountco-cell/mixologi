@@ -101,9 +101,14 @@ struct RootView: View {
         .onChange(of: phase) { _, p in
             if p == .active {
                 Task { await CloudSync.pushPending(context) }
+                Task { await LiveBook.shared.refresh() }
                 Task { if team.team != nil { await team.refresh() } }
+                WidgetWriter.setNeedsUpdate()
             }
-            if p == .background, team.team != nil { TeamStore.scheduleRefresh() }
+            if p == .background {
+                WidgetWriter.update()
+                if team.team != nil { TeamStore.scheduleRefresh() }
+            }
         }
         .overlay(alignment: .top) {
             if let c = team.banner, onboarded {
@@ -119,11 +124,26 @@ struct RootView: View {
             }
         }
         .animation(.spring(duration: 0.4), value: team.banner?.id)
+        .overlay(alignment: .top) {
+            if let t = team.toast, onboarded, team.banner == nil {
+                TeamToast(toast: t) {
+                    team.toast = nil
+                    if let id = t.changeID { Task { await team.open(changeID: id) } }
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .task(id: t.id) {
+                    try? await Task.sleep(for: .seconds(4))
+                    withAnimation { if team.toast?.id == t.id { team.toast = nil } }
+                }
+            }
+        }
+        .animation(.spring(duration: 0.4), value: team.toast?.id)
         .sheet(item: Binding(get: { team.opening }, set: { team.opening = $0 })) { c in
             NavigationStack { ChangeDetailView(change: c) }
         }
         .sheet(isPresented: $showTeam) { TeamView() }
         .onOpenURL { url in
+            if handleWidgetLink(url) { return }
             guard let code = TeamCode.from(url: url) else { return }
             team.joinCode = code
             showTeam = true
@@ -137,6 +157,7 @@ struct RootView: View {
                 .zIndex(1)
             }
         }
+        .task { await LiveBook.shared.refresh() }
         .task {
             guard intro else { return }
             LaunchLoader.played = true
@@ -164,7 +185,34 @@ struct RootView: View {
         }
         .onChange(of: modeRaw) { _, _ in
             if !AppTab.tabs(for: mode).contains(tab) { tab = .tonight }
+            WidgetWriter.update()
         }
+    }
+
+    /// Links from the widgets: mixology://open/<tab or action> and mixology://change/<id>.
+    private func handleWidgetLink(_ url: URL) -> Bool {
+        guard url.scheme == "mixology", url.host == "open" || url.host == "change" else { return false }
+        guard onboarded, modeChosen else { return true }
+        let id = url.lastPathComponent
+        if url.host == "change" {
+            tab = .tonight
+            Task { await team.open(changeID: id) }
+            return true
+        }
+        let tabs = AppTab.tabs(for: mode)
+        switch id {
+        case "book", "study": tab = .book
+        case "practice": tab = .practice
+        case "team": tab = tabs.contains(.team) ? .team : .tonight
+        case "change-spec":
+            tab = .tonight
+            if team.canEdit { team.wantsChangeSpec = true }
+        case "remind":
+            tab = .tonight
+            if team.isLead { Task { await team.remind() } }
+        default: tab = .tonight
+        }
+        return true
     }
 
     @ViewBuilder private func screen(_ t: AppTab) -> some View {
@@ -175,5 +223,37 @@ struct RootView: View {
         case .practice: PracticeHubView()
         case .me: MeView()
         }
+    }
+}
+
+/// A short note over the app: a reminder from your lead, or a lead alert. Tap to open the change.
+struct TeamToast: View {
+    var toast: TeamStore.Toast
+    var onTap: () -> Void
+    @State private var photos = PhotoCache.shared
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 12) {
+                if let name = toast.name {
+                    Avatar(name: name, image: photos.image(for: toast.photo), size: 34)
+                } else {
+                    Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.gold)
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(Theme.panelRaised))
+                }
+                Text(toast.text).font(.system(size: 15)).foregroundStyle(Theme.text)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.panelRaised))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.gold.opacity(0.3)))
+            .shadow(color: .black.opacity(0.5), radius: 16, y: 6)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .accessibilityHint(toast.changeID == nil ? "" : "Opens the change")
     }
 }

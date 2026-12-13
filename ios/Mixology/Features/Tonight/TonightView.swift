@@ -25,6 +25,7 @@ struct TonightView: View {
     @State private var talking: HopeTalkRequest?
     @State private var editing: HouseDrink?
     @State private var pickingDrink = false
+    @State private var reminding = false
 
     private var mode: AppMode { AppMode(rawValue: modeRaw) ?? .mixologist }
 
@@ -55,6 +56,11 @@ struct TonightView: View {
             .sheet(item: $editing) { d in SpecEditorView(drink: d) }
             .fullScreenCover(item: $study) { r in StudyView(drinks: r.drinks, mode: r.mode) }
             .fullScreenCover(item: $talking) { r in TalkToHopeView(request: r) }
+            .onChange(of: team.wantsChangeSpec, initial: true) { _, want in
+                guard want else { return }
+                team.wantsChangeSpec = false
+                pickingDrink = true
+            }
         }
     }
 
@@ -122,7 +128,7 @@ struct TonightView: View {
     private func changeCard(_ c: TeamChange) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                Avatar(name: c.author_name, image: c.mine == true ? photo.image : nil, size: 44)
+                Avatar(name: c.author_name, image: c.authorImage, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     (Text(c.author_name).fontWeight(.semibold) + Text(" changed \(c.drink_name)"))
                         .font(.system(size: 16)).foregroundStyle(Theme.text)
@@ -294,13 +300,27 @@ struct TonightView: View {
                 .accessibilityElement(children: .combine)
             }
             if !notSeen.isEmpty {
-                ShareLink(item: "Heads up: \(c.drink_name) changed tonight. Open Mixology to see the new spec before service.") {
-                    Text("Remind " + Self.names(notSeen.map(\.name)))
-                        .font(.caps(12)).tracking(2).textCase(.uppercase).foregroundStyle(Theme.gold)
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(Capsule().stroke(Theme.gold.opacity(0.5)))
+                Button {
+                    reminding = true
+                    Task {
+                        await team.remind()
+                        reminding = false
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        if reminding { ProgressView().controlSize(.small).tint(Theme.gold) }
+                        Text("Remind " + Self.names(notSeen.map(\.name)))
+                            .font(.caps(12)).tracking(2).textCase(.uppercase)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(Theme.gold)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .overlay(Capsule().stroke(Theme.gold.opacity(0.5)))
+                    .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .disabled(reminding)
+                .accessibilityHint("Sends them a notification from you")
             }
         }
         .padding(18)
@@ -321,9 +341,16 @@ struct TonightView: View {
             ForEach(Array(team.members.prefix(5).enumerated()), id: \.offset) { _, m in
                 HStack(spacing: 12) {
                     Avatar(name: m.name, image: m.photo, size: 40, ring: m.is_me == true)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(m.is_me == true ? "\(m.name) (you)" : m.name).font(.system(size: 16)).foregroundStyle(Theme.text)
-                        Text(m.role == "lead" ? "Lead" : "Mixologist").font(.system(size: 13)).foregroundStyle(Theme.textDim)
+                        if let p = m.progress, let n = m.memorised, let t = m.deck_total {
+                            HStack(spacing: 8) {
+                                StudyBar(value: p).frame(width: 72)
+                                Text("\(n)/\(t) memorised").font(.system(size: 12)).foregroundStyle(Theme.textDim)
+                            }
+                        } else {
+                            Text(m.role == "lead" ? "Lead" : "Mixologist").font(.system(size: 13)).foregroundStyle(Theme.textDim)
+                        }
                     }
                     Spacer()
                     if m.is_me != true {
@@ -344,5 +371,22 @@ struct TonightView: View {
         case 2: return "\(first[0]) & \(first[1])"
         default: return "\(first.count) people"
         }
+    }
+}
+
+/// A thin gold bar for how much of the house book someone has memorised.
+struct StudyBar: View {
+    var value: Double
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.chip)
+                Capsule().fill(value >= 0.5 ? Theme.gold : Theme.amber).frame(width: g.size.width * min(1, max(0, value)))
+            }
+        }
+        .frame(height: 4)
+        .accessibilityElement()
+        .accessibilityLabel("\(Int((value * 100).rounded())) percent memorised")
     }
 }

@@ -191,8 +191,22 @@ struct TeamView: View {
                         Text(m.name + (m.role == "lead" ? " · Lead" : "") + (m.is_me == true ? " (you)" : ""))
                             .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text)
                         Text(status(m)).font(.system(size: 12)).foregroundStyle(m.seen_latest == false ? Theme.pink : Theme.textDim)
+                        if store.isLead, let p = m.progress, let n = m.memorised, let t = m.deck_total {
+                            HStack(spacing: 8) {
+                                StudyBar(value: p).frame(width: 90)
+                                Text("\(n)/\(t) memorised").font(.system(size: 12)).foregroundStyle(Theme.textDim)
+                            }
+                            .padding(.top, 2)
+                        }
                     }
                     Spacer()
+                    if store.isLead, m.is_me != true, m.seen_latest == false, store.myLatest != nil,
+                       store.changes.first?.id == store.myLatest?.id, let key = m.key {
+                        Button("Remind") { Task { await store.remind(keys: [key]) } }
+                            .font(.caps(11)).tracking(1.6).textCase(.uppercase).foregroundStyle(Theme.gold)
+                            .padding(.horizontal, 12).frame(minHeight: 44)
+                            .accessibilityLabel("Remind \(m.name)")
+                    }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 9)
                 .accessibilityElement(children: .combine)
@@ -291,7 +305,7 @@ struct ChangeDetailView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 12) {
-                            Avatar(name: change.author_name, image: change.mine == true ? ProfilePhoto.shared.image : nil, size: 56, ring: true)
+                            Avatar(name: change.author_name, image: change.authorImage, size: 56, ring: true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(change.mine == true ? "\(change.author_name) (you)" : change.author_name)
                                     .font(.display(20)).foregroundStyle(Theme.text)

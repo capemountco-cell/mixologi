@@ -16,18 +16,51 @@ final class TeamStore {
     struct Team: Codable, Equatable { var id: String; var code: String; var name: String }
     struct Me: Codable, Equatable { var name: String; var role: String }
     struct Member: Codable, Equatable, Identifiable {
-        var id: String { name + (last_active_at ?? "") + role }
+        var id: String { key ?? (name + role) }
+        /// An opaque id for this teammate (never a device id); used to remind someone.
+        var key: String?
         var name: String
         var role: String
         var is_me: Bool?
         var last_active_at: String?
+        var joined_at: String?
         var seen_latest: Bool?
+        var photo_url: String?
+        /// House drinks memorised, out of `deck_total`, as their phone last reported.
+        var memorised: Int?
+        var deck_total: Int?
+        var progress_at: String?
+
+        var firstName: String { name.split(separator: " ").first.map(String.init) ?? name }
+        /// 0...1, or nil before their phone has reported.
+        var progress: Double? {
+            guard let m = memorised, let t = deck_total, t > 0 else { return nil }
+            return min(1, Double(m) / Double(t))
+        }
+    }
+    /// A lead's nudge to read the latest change, handed over once by the server.
+    struct Reminder: Codable, Equatable, Identifiable {
+        var id: String
+        var from_name: String
+        var from_photo: String?
+        var drink_name: String
+        var change_id: String?
+        var created_at: String?
     }
     struct State: Codable, Equatable {
         var team: Team?
         var me: Me?
         var members: [Member]?
         var changes: [TeamChange]?
+        var reminders: [Reminder]?
+    }
+    /// A short message shown over the app for a moment ("Reminded Liam & Jordan").
+    struct Toast: Equatable, Identifiable {
+        let id = UUID()
+        var text: String
+        var name: String?
+        var photo: String?
+        var changeID: String?
     }
 
     private(set) var state = State()
@@ -39,6 +72,9 @@ final class TeamStore {
     var opening: TeamChange?
     /// A code from a scanned QR or tapped invite link, waiting to prefill "Join".
     var joinCode: String?
+    var toast: Toast?
+    /// Set by the "Change a spec" widget: Tonight opens the drink picker.
+    var wantsChangeSpec = false
 
     var team: Team? { state.team }
     var isLead: Bool { state.me?.role == "lead" }
@@ -47,9 +83,17 @@ final class TeamStore {
     var unseen: [TeamChange] { changes.filter { $0.seen_by_me != true } }
     /// The house book with the team's latest specs applied, or, off a team, your own edits.
     var drinks: [HouseDrink] {
-        let book = HouseBook.effective(with: changes)
+        let book = HouseBook.effective(with: changes, book: LiveBook.shared.apply(to: HouseBook.drinks))
         return team == nil ? RecipeEdits.shared.apply(to: book) : book
     }
+    /// Your newest change, and the teammates who haven't opened it (only while it's the newest change).
+    var myLatest: TeamChange? { changes.first(where: { $0.mine == true }) }
+    var notSeenMyLatest: [Member] {
+        guard let c = myLatest, changes.first?.id == c.id else { return [] }
+        return members.filter { $0.is_me != true && $0.seen_latest != true }
+    }
+    func member(named name: String) -> Member? { members.first { $0.name == name } }
+
     /// Off a team anyone can edit their own book; on a team only a lead changes specs.
     var canEdit: Bool { team == nil || isLead }
     func drink(_ id: String) -> HouseDrink? { drinks.first { $0.id == id } }
@@ -82,6 +126,93 @@ final class TeamStore {
         } catch {
             self.error = error.localizedDescription
         }
+        guard team != nil else { return }
+        await syncPhoto()
+        await reportProgress()
+    }
+
+    // MARK: - Photo and study progress
+
+    private let photoSentKey = "team.photo.sent.v1"
+    private let progressSentKey = "team.progress.sent.v1"
+
+    /// Sends your profile photo to the team when it changed (or removes it). Safe to call often.
+    func syncPhoto() async {
+        guard let team else { return }
+        let jpeg = ProfilePhoto.shared.image.flatMap { ProfilePhoto.squared($0, side: 320).jpegData(compressionQuality: 0.8) }
+        let mark = team.id + ":" + (jpeg.map(Self.fingerprint) ?? "none")
+        let me = members.first { $0.is_me == true }
+        let serverHasPhoto = me?.photo_url != nil
+        let sent = UserDefaults.standard.string(forKey: photoSentKey)
+        if sent == mark && serverHasPhoto == (jpeg != nil) { return }
+        if jpeg == nil && !serverHasPhoto { UserDefaults.standard.set(mark, forKey: photoSentKey); return }
+        struct Reply: Decodable { var ok: Bool?; var photo_url: String? }
+        do {
+            var body: [String: Any] = ["remove": true]
+            if let jpeg { body = ["photo_b64": jpeg.base64EncodedString()] }
+            let r = try await api.call("team_photo", body, as: Reply.self, timeout: 20)
+            UserDefaults.standard.set(mark, forKey: photoSentKey)
+            if var list = state.members, let i = list.firstIndex(where: { $0.is_me == true }) {
+                list[i].photo_url = r.photo_url
+                state.members = list
+                save()
+            }
+        } catch {
+            // Older server or no network: try again on the next refresh.
+        }
+    }
+
+    /// Tells the team how much of the house book you know, at most every few hours unless it changed.
+    func reportProgress() async {
+        guard let team else { return }
+        let memory = MemoryStore.shared
+        let mark = "\(team.id):\(memory.memorised)/\(memory.ids.count)"
+        let last = UserDefaults.standard.dictionary(forKey: progressSentKey)
+        if last?["mark"] as? String == mark,
+           let at = last?["at"] as? Double, Date().timeIntervalSince1970 - at < 6 * 3600 { return }
+        struct Reply: Decodable { var ok: Bool? }
+        if (try? await api.call("team_progress", ["memorised": memory.memorised, "total": memory.ids.count], as: Reply.self)) != nil {
+            UserDefaults.standard.set(["mark": mark, "at": Date().timeIntervalSince1970], forKey: progressSentKey)
+        }
+    }
+
+    // MARK: - Remind
+
+    /// Leads: nudges everyone who hasn't opened your newest change (or just `keys`).
+    /// Their phones show it as a notification from you on their next check.
+    @discardableResult
+    func remind(keys: [String]? = nil) async -> Bool {
+        let targets = notSeenMyLatest.filter { m in
+            guard let keys else { return true }
+            guard let key = m.key else { return false }
+            return keys.contains(key)
+        }
+        struct Reply: Decodable { var ok: Bool?; var sent: Int? }
+        do {
+            var body: [String: Any] = [:]
+            if let keys { body["member_keys"] = keys }
+            let r = try await api.call("team_remind", body, as: Reply.self)
+            let n = r.sent ?? targets.count
+            toast = Toast(text: n == 0 ? "Everyone has seen it" : "Reminded " + Self.names(targets.map(\.name), count: n))
+            return true
+        } catch {
+            toast = Toast(text: error.localizedDescription)
+            return false
+        }
+    }
+
+    /// A hash that stays the same across launches (Swift's `hashValue` doesn't).
+    nonisolated static func fingerprint(_ d: Data) -> String {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in d { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return String(h, radix: 36) + "-\(d.count)"
+    }
+
+    nonisolated static func names(_ list: [String], count: Int? = nil) -> String {
+        let first = list.map { $0.split(separator: " ").first.map(String.init) ?? $0 }
+        let n = count ?? first.count
+        if n != first.count || n > 2 { return "\(n) \(n == 1 ? "person" : "people")" }
+        return first.joined(separator: " & ")
     }
 
     func create(teamName: String) async {
@@ -137,7 +268,11 @@ final class TeamStore {
         do {
             apply(try await op(), alerting: false)
             error = nil
-            if team != nil { await Self.requestAlertPermission() }
+            if team != nil {
+                await Self.requestAlertPermission()
+                await syncPhoto()
+                await reportProgress()
+            }
         } catch {
             self.error = error.localizedDescription
         }
@@ -146,8 +281,15 @@ final class TeamStore {
     // MARK: - Alerts
 
     private func apply(_ s: State, alerting: Bool) {
+        let old = state
         state = s
+        // Reminders are handed over once by the server; keep them only until they've been shown.
+        pendingReminders += s.reminders ?? []
+        state.reminders = nil
+        pendingLeadEvents += LeadAlerts.events(old: old, new: state)
         save()
+        WidgetWriter.update()
+        if alerting { showPendingInApp() }
         // Changes this install hasn't alerted about yet (never re-alert after a relaunch).
         var alerted = Set(UserDefaults.standard.stringArray(forKey: alertedKey) ?? [])
         let fresh = unseen.filter { $0.mine != true && !alerted.contains($0.id) }
@@ -157,15 +299,45 @@ final class TeamStore {
         banner = newest
     }
 
+    private var pendingReminders: [Reminder] = []
+    private var pendingLeadEvents: [LeadAlerts.Event] = []
+
+    /// App open: reminders and lead alerts show as a toast over the app.
+    func showPendingInApp() {
+        if let r = pendingReminders.last {
+            toast = Toast(text: "\(r.from_name.split(separator: " ").first.map(String.init) ?? r.from_name): have a look at the new \(r.drink_name) spec",
+                          name: r.from_name, photo: r.from_photo, changeID: r.change_id)
+        } else if let e = pendingLeadEvents.last(where: { LeadAlerts.isOn($0.kind) }) {
+            toast = Toast(text: e.body, name: e.name, photo: e.photo, changeID: e.changeID)
+        }
+        pendingReminders = []
+        pendingLeadEvents = []
+    }
+
     /// Background refresh: check the feed and post a notification for anything new.
     func backgroundRefresh() async {
+        await LiveBook.shared.refresh()
         guard team != nil else { return }
         let before = Set(UserDefaults.standard.stringArray(forKey: alertedKey) ?? [])
         await refresh(alerting: false)
         let fresh = unseen.filter { $0.mine != true && !before.contains($0.id) }
-        guard Self.alertsOn else { return }
-        for c in fresh.prefix(3) { await Self.notify(c) }
+        let reminders = pendingReminders, events = pendingLeadEvents.filter { LeadAlerts.isOn($0.kind) }
+        pendingReminders = []
+        pendingLeadEvents = []
         Self.scheduleRefresh()
+        if Self.alertsOn {
+            for c in fresh.prefix(3) { await Self.notify(c) }
+            for r in reminders.suffix(2) {
+                await Notifier.post(id: "remind-" + r.id, sender: r.from_name, senderPhoto: r.from_photo,
+                                    subtitle: "Reminder", body: "Have a look at the new \(r.drink_name) spec before service.",
+                                    thread: "team-changes", userInfo: r.change_id.map { ["change_id": $0] } ?? [:])
+            }
+        }
+        for e in events.suffix(3) {
+            await Notifier.post(id: e.id, sender: e.name ?? (team?.name ?? "Mixology"), senderPhoto: e.photo,
+                                subtitle: e.title, body: e.body, thread: "team-lead",
+                                userInfo: e.changeID.map { ["change_id": $0] } ?? [:])
+        }
     }
 
     static var alertsOn: Bool { UserDefaults.standard.object(forKey: alertsKey) as? Bool ?? true }
@@ -175,27 +347,12 @@ final class TeamStore {
     }
 
     static func notify(_ c: TeamChange) async {
-        let content = UNMutableNotificationContent()
-        // Reads like a message from the person who made the change.
-        content.title = c.author_name
-        content.subtitle = "Changed \(c.drink_name)"
         var body = c.summary
         if !c.note.isEmpty { body += " \u{201C}\(c.note)\u{201D}" }
-        content.body = body
-        content.sound = .default
-        content.threadIdentifier = "team-changes"
-        content.userInfo = ["change_id": c.id]
-        // The drink's photo as the notification thumbnail.
-        if let name = HouseBook.drink(c.drink_id)?.photo, let img = UIImage(named: name),
-           let jpeg = img.jpegData(compressionQuality: 0.8) {
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("change-\(c.id).jpg")
-            if (try? jpeg.write(to: file)) != nil,
-               let a = try? UNNotificationAttachment(identifier: "drink", url: file, options: nil) {
-                content.attachments = [a]
-            }
-        }
-        let req = UNNotificationRequest(identifier: "change-" + c.id, content: content, trigger: nil)
-        try? await UNUserNotificationCenter.current().add(req)
+        // Reads like a message from the person who made the change, with their face where iOS allows it.
+        await Notifier.post(id: "change-" + c.id, sender: c.author_name, senderPhoto: c.author_photo,
+                            subtitle: "Changed \(c.drink_name)", body: body, thread: "team-changes",
+                            userInfo: ["change_id": c.id], drinkPhoto: HouseBook.drink(c.drink_id)?.photo)
     }
 
     /// Asks iOS to wake the app in a while to check the feed. iOS decides the exact time.
