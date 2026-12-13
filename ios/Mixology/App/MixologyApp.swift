@@ -176,6 +176,9 @@ struct RootView: View {
                     .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: IconTabBar.height) }
             }
         }
+        // Changing mode adds or removes the Team tab; a TabView whose pages change under it can
+        // leave the selected page blank, so start it fresh for each mode (the selected tab is kept).
+        .id(modeRaw)
         .overlay(alignment: .bottom) {
             IconTabBar(tabs: tabs, selection: $tab,
                        badges: team.unseen.contains { $0.mine != true } ? [.tonight: team.unseen.count] : [:])

@@ -69,4 +69,19 @@ final class LaunchTests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
     }
+
+    func testSwitchingModeOnMeKeepsTheScreen() {
+        let app = launch(mode: "lead")
+        waitForIntroToLeave(app)
+        XCTAssertTrue(app.buttons["Me"].waitForExistence(timeout: 5))
+        app.buttons["Me"].tap()
+        let mode = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "mode")).firstMatch
+        XCTAssertTrue(mode.waitForExistence(timeout: 5))
+        app.buttons.matching(NSPredicate(format: "label ==[c] %@", "mixologist")).firstMatch.tap()
+        XCTAssertTrue(mode.waitForExistence(timeout: 5), "Me should still show after switching to Mixologist")
+        XCTAssertFalse(app.buttons["Team"].exists)
+        app.buttons.matching(NSPredicate(format: "label ==[c] %@", "lead")).firstMatch.tap()
+        XCTAssertTrue(mode.waitForExistence(timeout: 5), "Me should still show after switching back to Lead")
+        XCTAssertTrue(app.buttons["Team"].waitForExistence(timeout: 5))
+    }
 }
