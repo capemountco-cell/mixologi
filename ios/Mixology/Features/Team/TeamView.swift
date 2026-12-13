@@ -21,13 +21,14 @@ struct TeamView: View {
         MaybeStack(embedded: embedded) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(store.team?.name ?? "Your bar").capsLabel(Theme.gold)
-                            Text("Team").font(.display(32)).foregroundStyle(Theme.text)
+                    VStack(spacing: 4) {
+                        if !embedded {
+                            ScreenHeader(title: "Team") {
+                                if !asTab { RoundIconButton(symbol: "xmark", label: "Close") { dismiss() } }
+                            } trailing: { EmptyView() }
                         }
-                        Spacer()
-                        if !asTab && !embedded { IconButton(symbol: "xmark", label: "Close") { dismiss() } }
+                        Text(store.team?.name ?? "Your bar").capsLabel(Theme.gold, size: 10)
+                            .frame(maxWidth: .infinity)
                     }
                     if let team = store.team { joined(team) } else { notJoined }
                     if let e = store.error {
@@ -35,12 +36,13 @@ struct TeamView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
                 .padding(.bottom, 30)
             }
             .background(LuxeBackground())
             .toolbar(embedded ? .visible : .hidden, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
+            .screenTitle("Team", when: embedded)
             .refreshable { await store.refresh(alerting: false) }
             .task {
                 if let c = store.joinCode { codeField = c; store.joinCode = nil }
@@ -340,6 +342,12 @@ struct ChangeDetailView: View {
         .ignoresSafeArea(edges: .top)
         .background(LuxeBackground())
         .toolbar(.hidden, for: .navigationBar)
+        .overlay(alignment: .top) {
+            ScreenHeader(title: "What changed") {
+                RoundIconButton(symbol: "chevron.left", label: "Back", onPhoto: true) { dismiss() }
+            } trailing: { EmptyView() }
+            .padding(.horizontal, 16).padding(.top, 4)
+        }
         .onAppear { store.markSeen([change.id]) }
         .fullScreenCover(item: $study) { r in StudyView(drinks: r.drinks, mode: r.mode) }
     }

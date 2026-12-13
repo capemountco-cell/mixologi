@@ -92,17 +92,11 @@ struct HouseBookView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 6) {
-                // Sized to fit the whole name beside the two buttons; shrinks further for long names, never truncates.
-                Text(HouseBook.title.uppercased()).font(.display(28)).tracking(1).foregroundStyle(Theme.text)
-                    .lineLimit(1).minimumScaleFactor(0.5).allowsTightening(true)
-                Text(HouseBook.subtitle).capsLabel(Theme.gold, size: 12)
-            }
-            Spacer(minLength: 8)
-            HStack(spacing: 8) {
-                IconButton(symbol: "waveform", label: "Talk to Hope") { talking = .quiz }
-                IconButton(symbol: "person.2", label: team.unseen.isEmpty ? "Team" : "Team, \(team.unseen.count) new changes") { showTeam = true }
+        VStack(spacing: 4) {
+            ScreenHeader(title: HouseBook.title) {
+                RoundIconButton(symbol: "waveform", label: "Talk to Hope") { talking = .quiz }
+            } trailing: {
+                RoundIconButton(symbol: "person.2", label: team.unseen.isEmpty ? "Team" : "Team, \(team.unseen.count) new changes") { showTeam = true }
                     .overlay(alignment: .topTrailing) {
                         if !team.unseen.isEmpty {
                             Text("\(team.unseen.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(.black)
@@ -112,8 +106,8 @@ struct HouseBookView: View {
                         }
                     }
             }
+            Text(HouseBook.subtitle).capsLabel(Theme.gold, size: 10)
         }
-        .padding(.top, 8)
     }
 
     /// A team change this bartender hasn't opened yet.
@@ -270,6 +264,7 @@ struct HouseDrinkDetail: View {
     @State private var team = TeamStore.shared
     @State private var edits = RecipeEdits.shared
     @State private var editing = false
+    @Environment(\.isPresented) private var isPresented
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.voiceOn) private var voiceOn = true
     @State private var voice = CoachVoice()
@@ -376,11 +371,18 @@ struct HouseDrinkDetail: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .onDisappear { voice.stop() }
-        .overlay(alignment: .topTrailing) {
-            if team.canEdit {
-                IconButton(symbol: "pencil", label: "Edit \(drink.name)") { voice.stop(); editing = true }
-                    .padding(.top, 20).padding(.trailing, 16)
+        .toolbar(.hidden, for: .navigationBar)
+        .overlay(alignment: .top) {
+            HStack {
+                if isPresented {
+                    RoundIconButton(symbol: "chevron.left", label: "Back", onPhoto: true) { voice.stop(); dismiss() }
+                }
+                Spacer()
+                if team.canEdit {
+                    RoundIconButton(symbol: "pencil", label: "Edit \(drink.name)", onPhoto: true) { voice.stop(); editing = true }
+                }
             }
+            .padding(.horizontal, 16).padding(.top, 4)
         }
         .sheet(isPresented: $editing) { SpecEditorView(drink: drink) }
         .fullScreenCover(item: $session) { m in SessionView(model: m) }

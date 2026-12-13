@@ -12,11 +12,7 @@ struct PracticeHubView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Hope coaches on camera").capsLabel(Theme.gold)
-                        Text("Practice").font(.display(30)).foregroundStyle(Theme.text)
-                            .accessibilityAddTraits(.isHeader)
-                    }
+                    ScreenHeader(title: "Practice")
                     NavigationLink { ShakeSchoolView() } label: { continueCard }
                         .buttonStyle(.plain)
                     Text("Pick how to practise").capsLabel(Theme.textDim).padding(.top, 4)

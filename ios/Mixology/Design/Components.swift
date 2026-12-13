@@ -126,8 +126,8 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .light))
-                .foregroundStyle(Theme.text)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Theme.gold)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Color.black.opacity(0.45)))
                 .background(Circle().fill(.ultraThinMaterial).opacity(0.5))
@@ -203,22 +203,116 @@ struct MaybeStack<Content: View>: View {
     }
 }
 
-extension View {
-    /// Small centred screen title in the top bar: Montserrat, tracked caps.
-    /// Replaces the big in-content headings so pushed screens all share one header.
-    func screenTitle(_ title: String) -> some View {
-        self.navigationTitle(title)
+/// Round 44 pt header button: dark chip, hairline edge, gold icon. Used on both sides of every screen's top bar.
+struct RoundIconButton: View {
+    var symbol: String
+    var label: String
+    var onPhoto = false
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) { RoundIcon(symbol: symbol, onPhoto: onPhoto) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+    }
+}
+
+/// The look of a round header button, for NavigationLinks that need it.
+struct RoundIcon: View {
+    var symbol: String
+    /// Over a photo the chip goes darker so the gold icon still reads.
+    var onPhoto = false
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 16, weight: .medium))
+            .foregroundStyle(Theme.gold)
+            .frame(width: 44, height: 44)
+            .background(Circle().fill(onPhoto ? Color.black.opacity(0.6) : Theme.chip))
+            .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
+            .contentShape(Circle())
+    }
+}
+
+/// The one header every screen shares: a 44 pt bar with a small centred title in tracked caps
+/// and room for a round button on each side. Tab screens draw it at the top of their content.
+struct ScreenHeader<Leading: View, Trailing: View>: View {
+    var title: String
+    @ViewBuilder var leading: Leading
+    @ViewBuilder var trailing: Trailing
+    var body: some View {
+        ZStack {
+            HeaderTitle(title: title).padding(.horizontal, 56)
+            HStack(spacing: 8) {
+                leading
+                Spacer(minLength: 0)
+                trailing
+            }
+        }
+        .frame(height: 44)
+    }
+}
+
+extension ScreenHeader where Leading == EmptyView {
+    init(title: String, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title; self.leading = EmptyView(); self.trailing = trailing()
+    }
+}
+
+extension ScreenHeader where Leading == EmptyView, Trailing == EmptyView {
+    init(title: String) { self.title = title; self.leading = EmptyView(); self.trailing = EmptyView() }
+}
+
+struct HeaderTitle: View {
+    var title: String
+    var body: some View {
+        Text(title)
+            .font(.brand(13, .medium)).tracking(3).textCase(.uppercase)
+            .foregroundStyle(Theme.text)
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Pushed screens: the same small centred title in the navigation bar, and a round gold back button.
+private struct ScreenTitleModifier: ViewModifier {
+    var title: String
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.isPresented) private var isPresented
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .navigationBarBackButtonHidden(isPresented)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text(title)
-                        .font(.brand(13, .medium)).tracking(3).textCase(.uppercase)
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                        .accessibilityAddTraits(.isHeader)
+                ToolbarItem(placement: .principal) { HeaderTitle(title: title) }
+                if isPresented {
+                    ToolbarItem(placement: .topBarLeading) {
+                        RoundIconButton(symbol: "chevron.left", label: "Back") { dismiss() }
+                    }
                 }
             }
+    }
+}
+
+extension View {
+    /// Small centred screen title in the top bar: Montserrat, tracked caps, with a round gold back button when pushed.
+    func screenTitle(_ title: String) -> some View { modifier(ScreenTitleModifier(title: title)) }
+
+    /// The same, only when this screen was pushed; tab and sheet roots draw a ScreenHeader instead.
+    @ViewBuilder func screenTitle(_ title: String, when on: Bool) -> some View {
+        if on { screenTitle(title) } else { self }
+    }
+}
+
+/// Keep the edge swipe back working on screens that swap the system back button for the round one.
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        viewControllers.count > 1
     }
 }
 

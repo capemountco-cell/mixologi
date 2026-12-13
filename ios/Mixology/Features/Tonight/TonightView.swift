@@ -73,24 +73,20 @@ struct TonightView: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Text("Tonight").capsLabel(Theme.gold)
-                    if mode == .lead {
-                        Text("Lead").font(.caps(9)).tracking(1.4).textCase(.uppercase)
-                            .foregroundStyle(Color.black)
-                            .padding(.horizontal, 8).frame(height: 18)
-                            .background(Capsule().fill(Theme.gold))
-                    }
-                }
+        VStack(alignment: .leading, spacing: 12) {
+            ScreenHeader(title: "Tonight") {
+                RoundIconButton(symbol: "waveform", label: "Talk to Hope") { talking = .quiz }
+            }
+            HStack(alignment: .center, spacing: 12) {
                 Text(mode == .lead ? (team.team?.name ?? "Your bar") : "Ready for service")
                     .font(.display(30)).foregroundStyle(Theme.text)
                     .lineLimit(1).minimumScaleFactor(0.7)
-                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Text(mode == .lead ? "Lead" : "Mixologist").font(.caps(9)).tracking(1.4).textCase(.uppercase)
+                    .foregroundStyle(Color.black)
+                    .padding(.horizontal, 9).frame(height: 20)
+                    .background(Capsule().fill(Theme.gold))
             }
-            Spacer(minLength: 8)
-            IconButton(symbol: "waveform", label: "Talk to Hope") { talking = .quiz }
         }
     }
 

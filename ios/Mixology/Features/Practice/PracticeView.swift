@@ -34,8 +34,7 @@ struct TechniqueDrillsView: View {
                 .padding(16)
             }
             .background(LuxeBackground())
-            .navigationTitle("Technique drills")
-            .navigationBarTitleDisplayMode(.inline)
+            .screenTitle("Technique drills")
             .sheet(item: $picked) { t in TechniqueSetupSheet(spec: t, personalBest: stats.personalBest(t.id)) }
     }
 

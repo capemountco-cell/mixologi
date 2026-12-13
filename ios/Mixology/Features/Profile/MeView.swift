@@ -24,13 +24,18 @@ struct MeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    ScreenHeader(title: "Me") {
+                        NavigationLink { ProfileView() } label: { RoundIcon(symbol: "slider.horizontal.3") }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Hope & settings")
+                    }
                     profile
                     modeSwitch
                     alerts
                     links
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 12)
+                .padding(.top, 8)
                 .padding(.bottom, 24)
             }
             .background(LuxeBackground())
