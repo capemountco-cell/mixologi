@@ -202,3 +202,22 @@ struct MaybeStack<Content: View>: View {
         if embedded { content } else { NavigationStack { content } }
     }
 }
+
+extension View {
+    /// Small centred screen title in the top bar: Montserrat, tracked caps.
+    /// Replaces the big in-content headings so pushed screens all share one header.
+    func screenTitle(_ title: String) -> some View {
+        self.navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.brand(13, .medium)).tracking(3).textCase(.uppercase)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+    }
+}

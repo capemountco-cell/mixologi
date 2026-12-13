@@ -15,7 +15,6 @@ struct StatsView: View {
         MaybeStack(embedded: embedded) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("PROGRESS").font(.display(40)).foregroundStyle(Theme.text)
                     levelCard
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                         Card { StatTile(label: "Attempts", value: "\(stats.totalAttempts)") }
@@ -42,8 +41,7 @@ struct StatsView: View {
                 .padding(16)
             }
             .background(LuxeBackground())
-            .toolbar(embedded ? .visible : .hidden, for: .navigationBar)
-            .navigationBarTitleDisplayMode(.inline)
+            .screenTitle("Progress")
             .navigationDestination(for: UUID.self) { id in
                 if let s = sessions.first(where: { $0.id == id }) { SessionDetailView(session: s) }
             }

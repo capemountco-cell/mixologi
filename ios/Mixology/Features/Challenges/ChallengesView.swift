@@ -13,7 +13,6 @@ struct ChallengesView: View {
         MaybeStack(embedded: embedded) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("CHALLENGES").font(.display(40)).foregroundStyle(Theme.text)
                     weekly
                     daily
                     SectionHeader(title: "Achievements", trailing: "\(stats.unlocked.count)/\(Achievements.all.count)")
@@ -25,8 +24,7 @@ struct ChallengesView: View {
                 .padding(16)
             }
             .background(LuxeBackground())
-            .toolbar(embedded ? .visible : .hidden, for: .navigationBar)
-            .navigationBarTitleDisplayMode(.inline)
+            .screenTitle("Challenges")
         }
     }
 
