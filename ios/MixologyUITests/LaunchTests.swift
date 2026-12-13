@@ -6,7 +6,7 @@ final class LaunchTests: XCTestCase {
 
     private func launch(mode: String, teamState: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-app.onboarded.bar", "YES", "-app.mode", mode, "-app.mode.chosen", "YES"]
+        app.launchArguments = ["-app.onboarded.bar", "YES", "-uitest.seed.mode", mode, "-app.mode.chosen", "YES"]
         if let teamState {
             // Saved team state, as plist data, so the launch runs the team check like a teammate's phone.
             let hex = Data(teamState.utf8).map { String(format: "%02x", $0) }.joined()

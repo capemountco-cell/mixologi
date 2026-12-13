@@ -14,6 +14,12 @@ struct MixologyApp: App {
     }()
 
     init() {
+        // UI tests seed the starting mode this way: a "-app.mode" launch argument would pin the
+        // setting for the whole run, so switching mode on Me could never take effect.
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-uitest.seed.mode"), i + 1 < args.count {
+            UserDefaults.standard.set(args[i + 1], forKey: AppMode.key)
+        }
         let tab = UITabBarAppearance()
         tab.configureWithTransparentBackground()
         tab.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialDark)
