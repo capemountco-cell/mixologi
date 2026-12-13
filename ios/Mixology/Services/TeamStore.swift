@@ -44,8 +44,13 @@ final class TeamStore {
     var members: [Member] { state.members ?? [] }
     var changes: [TeamChange] { state.changes ?? [] }
     var unseen: [TeamChange] { changes.filter { $0.seen_by_me != true } }
-    /// The house book with the team's latest specs applied.
-    var drinks: [HouseDrink] { HouseBook.effective(with: changes) }
+    /// The house book with the team's latest specs applied, or, off a team, your own edits.
+    var drinks: [HouseDrink] {
+        let book = HouseBook.effective(with: changes)
+        return team == nil ? RecipeEdits.shared.apply(to: book) : book
+    }
+    /// Off a team anyone can edit their own book; on a team only a lead changes specs.
+    var canEdit: Bool { team == nil || isLead }
     func drink(_ id: String) -> HouseDrink? { drinks.first { $0.id == id } }
 
     private let api = MixologyAPI()

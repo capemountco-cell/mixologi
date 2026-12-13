@@ -7,17 +7,26 @@ struct DrinkSpec: Codable, Equatable {
     var ice: String
     var garnish: String
     var steps: [String]
+    /// Added later: nil (as in older saved or sent specs) keeps the book's value.
+    var menu: String?
+    var batch: String?
+    var components: [HouseComponent]?
 
-    init(ingredients: [HouseIngredient], glass: String, ice: String, garnish: String, steps: [String]) {
+    init(ingredients: [HouseIngredient], glass: String, ice: String, garnish: String, steps: [String],
+         menu: String? = nil, batch: String? = nil, components: [HouseComponent]? = nil) {
         self.ingredients = ingredients
         self.glass = glass
         self.ice = ice
         self.garnish = garnish
         self.steps = steps
+        self.menu = menu
+        self.batch = batch
+        self.components = components
     }
 
     init(_ d: HouseDrink) {
-        self.init(ingredients: d.ingredients, glass: d.glass, ice: d.ice, garnish: d.garnish, steps: d.steps)
+        self.init(ingredients: d.ingredients, glass: d.glass, ice: d.ice, garnish: d.garnish, steps: d.steps,
+                  menu: d.menu, batch: d.batch, components: d.components)
     }
 
     /// Trims whitespace and drops empty lines so a stray blank row in the editor isn't a "change".
@@ -28,7 +37,12 @@ struct DrinkSpec: Codable, Equatable {
                 .map { var i = $0; i.amount = t(i.amount); i.item = t(i.item); return i }
                 .filter { !$0.item.isEmpty },
             glass: t(glass), ice: t(ice), garnish: t(garnish),
-            steps: steps.map(t).filter { !$0.isEmpty })
+            steps: steps.map(t).filter { !$0.isEmpty },
+            menu: menu.map(t), batch: batch.map(t),
+            components: components.map { list in
+                list.map { HouseComponent(name: t($0.name), lines: $0.lines.map(t).filter { !$0.isEmpty }) }
+                    .filter { !$0.name.isEmpty || !$0.lines.isEmpty }
+            })
     }
 }
 
@@ -65,6 +79,8 @@ enum SpecDiff {
                 let j = remaining.remove(at: n)
                 if i.amount != j.amount || i.item != j.item {
                     out.append(SpecChange(kind: .changed, label: j.item, old: i.amount, new: j.amount))
+                } else if i.batched != j.batched || i.stage != j.stage {
+                    out.append(SpecChange(kind: .changed, label: j.item, old: i.placement, new: j.placement))
                 }
             } else {
                 out.append(SpecChange(kind: .removed, label: i.item, old: i.line, new: ""))
@@ -72,7 +88,11 @@ enum SpecDiff {
         }
         for j in remaining { out.append(SpecChange(kind: .added, label: j.item, old: "", new: j.line)) }
 
-        for (label, x, y) in [("Glass", a.glass, b.glass), ("Ice", a.ice, b.ice), ("Garnish", a.garnish, b.garnish)] where x != y {
+        // Fields an older spec leaves out (nil) aren't compared.
+        var serve = [("Glass", a.glass, b.glass), ("Ice", a.ice, b.ice), ("Garnish", a.garnish, b.garnish)]
+        if let x = a.menu, let y = b.menu { serve.insert(("Menu", x, y), at: 0) }
+        if let x = a.batch, let y = b.batch { serve.append(("Batch", x, y)) }
+        for (label, x, y) in serve where x != y {
             if x.isEmpty { out.append(SpecChange(kind: .added, label: label, old: "", new: "\(label): \(y)")) }
             else if y.isEmpty { out.append(SpecChange(kind: .removed, label: label, old: "\(label): \(x)", new: "")) }
             else { out.append(SpecChange(kind: .changed, label: label, old: x, new: y)) }
@@ -86,6 +106,23 @@ enum SpecDiff {
             case let (x?, nil): out.append(SpecChange(kind: .removed, label: label, old: "\(label): \(x)", new: ""))
             default: break
             }
+        }
+
+        if let x = a.components, let y = b.components {
+            var left = y
+            for c in x {
+                let label = "Prep: " + c.name
+                if let n = left.firstIndex(where: { key($0.name) == key(c.name) }) {
+                    let d = left.remove(at: n)
+                    if c.lines != d.lines || c.name != d.name {
+                        out.append(SpecChange(kind: .changed, label: label, old: c.lines.joined(separator: " / "),
+                                              new: d.lines.joined(separator: " / ")))
+                    }
+                } else {
+                    out.append(SpecChange(kind: .removed, label: label, old: label, new: ""))
+                }
+            }
+            for d in left { out.append(SpecChange(kind: .added, label: "Prep: " + d.name, old: "", new: "Prep: " + d.name)) }
         }
         return out
     }
@@ -132,6 +169,9 @@ extension HouseDrink {
         d.garnish = s.garnish
         d.steps = s.steps
         if s.steps != steps { d.build = s.steps.joined(separator: ", ") }
+        if let m = s.menu { d.menu = m }
+        if let b = s.batch { d.batch = b }
+        if let c = s.components { d.components = c }
         return d
     }
 }

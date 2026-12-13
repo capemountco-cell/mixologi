@@ -43,6 +43,8 @@ struct HouseBookView: View {
     @State private var study: StudyRequest?
     @State private var showTeam = false
     @State private var talking: HopeTalkRequest?
+    @State private var editing: HouseDrink?
+    @State private var edits = RecipeEdits.shared
 
     /// The book as the team has it: printed specs with the latest team changes applied.
     private var drinks: [HouseDrink] { team.drinks }
@@ -78,9 +80,10 @@ struct HouseBookView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $picked) { d in
-                HouseDrinkDetail(drink: d) { study = StudyRequest(drinks: [d], mode: .full) }
+                HouseDrinkDetail(drink: d) { study = StudyRequest(drinks: [team.drink(d.id) ?? d], mode: .full) }
             }
             .sheet(isPresented: $showTeam) { TeamView() }
+            .sheet(item: $editing) { d in SpecEditorView(drink: d) }
             .fullScreenCover(item: $talking) { r in TalkToHopeView(request: r) }
             .fullScreenCover(item: $study) { r in StudyView(drinks: r.drinks, mode: r.mode) }
         }
@@ -169,23 +172,40 @@ struct HouseBookView: View {
     }
 
     private func row(_ d: HouseDrink) -> some View {
-        Button { picked = d } label: {
-            HStack(spacing: 14) {
-                DrinkThumb(drink: d, size: 64)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(d.name).font(.system(size: 17, weight: .regular)).foregroundStyle(Theme.text)
-                    Text(d.menu).font(.system(size: 13, weight: .light)).foregroundStyle(Theme.textDim)
-                        .lineLimit(2).multilineTextAlignment(.leading)
+        HStack(spacing: 0) {
+            Button { picked = d } label: {
+                HStack(spacing: 14) {
+                    DrinkThumb(drink: d, size: 64)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(d.name).font(.system(size: 17, weight: .regular)).foregroundStyle(Theme.text)
+                        Text(d.menu).font(.system(size: 13, weight: .light)).foregroundStyle(Theme.textDim)
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                        if team.team == nil && edits.isEdited(d.id) {
+                            Text("Edited").capsLabel(Theme.gold, size: 9)
+                        }
+                    }
+                    Spacer(minLength: 6)
+                    MasteryDots(strength: store.deck.strength(d.id), memorised: store.deck.isMemorised(d.id))
                 }
-                Spacer(minLength: 6)
-                MasteryDots(strength: store.deck.strength(d.id), memorised: store.deck.isMemorised(d.id))
+                .contentShape(Rectangle())
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.panel))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).stroke(Theme.stroke, lineWidth: 0.5))
+            .buttonStyle(.plain)
+            .accessibilityHint(store.deck.isMemorised(d.id) ? "Memorised" : "Not memorised yet")
+            if team.canEdit {
+                Button { editing = d } label: {
+                    Image(systemName: "pencil").font(.system(size: 15, weight: .light)).foregroundStyle(Theme.gold)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit \(d.name)")
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityHint(store.deck.isMemorised(d.id) ? "Memorised" : "Not memorised yet")
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.panel))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).stroke(Theme.stroke, lineWidth: 0.5))
+        .contextMenu {
+            if team.canEdit { Button("Edit recipe", systemImage: "pencil") { editing = d } }
+        }
     }
 }
 
@@ -241,8 +261,12 @@ struct ComponentCard: View {
 }
 
 struct HouseDrinkDetail: View {
-    let drink: HouseDrink
+    /// The drink as it was when opened; the page shows its latest spec, so edits appear straight away.
+    let initial: HouseDrink
     var onStudy: () -> Void
+    @State private var team = TeamStore.shared
+    @State private var edits = RecipeEdits.shared
+    @State private var editing = false
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.voiceOn) private var voiceOn = true
     @State private var voice = CoachVoice()
@@ -250,6 +274,13 @@ struct HouseDrinkDetail: View {
     @State private var store = MemoryStore.shared
     @State private var talking: HopeTalkRequest?
     @State private var watching = false
+
+    init(drink: HouseDrink, onStudy: @escaping () -> Void) {
+        self.initial = drink
+        self.onStudy = onStudy
+    }
+
+    private var drink: HouseDrink { team.drink(initial.id) ?? initial }
 
     var body: some View {
         ScrollView {
@@ -297,6 +328,13 @@ struct HouseDrinkDetail: View {
                         fact("Ice", drink.ice)
                     }
                     fact("Garnish", drink.garnish)
+                    if !drink.bookNote.isEmpty {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "info.circle").font(.system(size: 13, weight: .light)).foregroundStyle(Theme.gold)
+                            Text("Book note: " + drink.bookNote).font(.system(size: 13, weight: .light)).foregroundStyle(Theme.textDim)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
 
                     SectionHeader(title: "Build")
                     Button { voice.stop(); watching = true } label: { pill("Watch the build", "play.rectangle") }
@@ -335,6 +373,13 @@ struct HouseDrinkDetail: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .onDisappear { voice.stop() }
+        .overlay(alignment: .topTrailing) {
+            if team.canEdit {
+                IconButton(symbol: "pencil", label: "Edit \(drink.name)") { voice.stop(); editing = true }
+                    .padding(.top, 20).padding(.trailing, 16)
+            }
+        }
+        .sheet(isPresented: $editing) { SpecEditorView(drink: drink) }
         .fullScreenCover(item: $session) { m in SessionView(model: m) }
         .fullScreenCover(item: $talking) { r in TalkToHopeView(request: r) }
         .fullScreenCover(isPresented: $watching) {
@@ -362,6 +407,9 @@ struct HouseDrinkDetail: View {
                 HStack(spacing: 8) {
                     MasteryDots(strength: store.deck.strength(drink.id), memorised: store.deck.isMemorised(drink.id))
                     Text(store.deck.isMemorised(drink.id) ? "Memorised" : "Learning").capsLabel(Theme.textFaint, size: 9)
+                    if team.team == nil && edits.isEdited(drink.id) {
+                        Text("· Edited on this phone").capsLabel(Theme.gold, size: 9)
+                    }
                 }
             }
             .padding(20)

@@ -15,6 +15,15 @@ final class HouseBookTests: XCTestCase {
         }
     }
 
+    func testEmeraldIslandMatchesTheBook() {
+        let d = HouseBook.drink("emerald-island")!
+        let amounts = Dictionary(uniqueKeysWithValues: d.ingredients.map { ($0.item, $0.amount) })
+        XCTAssertEqual(amounts["Mt. Gay Silver Rum"], "1.5 oz")
+        XCTAssertEqual(amounts["Vanilla Syrup"], "1 oz")
+        XCTAssertEqual(amounts["Coco Real"], "1 oz")
+        XCTAssertEqual(amounts["Coconut Milk"], "1 oz")
+    }
+
     func testOuncesParseAndConvert() {
         let i = HouseIngredient(amount: ".75 oz", item: "Lime")
         XCTAssertEqual(i.ounces, 0.75)

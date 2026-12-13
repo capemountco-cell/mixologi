@@ -22,6 +22,17 @@ struct HouseIngredient: Hashable, Codable {
     var ml: Double { Oz.ml(ounces ?? 0) }
 
     var line: String { "\(amount) \(item)" }
+
+    /// Where it goes, for the change list: "tin", "batch, tin", "glass first", "top".
+    var placement: String {
+        let spot: String
+        switch stage {
+        case .tin: spot = "tin"
+        case .glassFirst: spot = "glass first"
+        case .top: spot = "top"
+        }
+        return batched ? "batch, " + spot : spot
+    }
 }
 
 /// A prep recipe: a syrup, foam, infusion or garnish.
@@ -60,6 +71,8 @@ struct HouseDrink: Identifiable, Hashable {
     var photo: String?
     var flight: String?
     var flow: [HouseFlow]
+    /// A note printed in the book under the spec, e.g. where its menu line and recipe disagree.
+    var bookNote = ""
 
     static func == (a: HouseDrink, b: HouseDrink) -> Bool { a.id == b.id }
     func hash(into h: inout Hasher) { h.combine(id) }
@@ -188,7 +201,8 @@ enum HouseBook {
             components: [HouseComponent(name: "Components", lines: ["All components are purchased."])],
             photo: "drink-phat-mints",
             flow: [.pours(.tin), .act("Add ice to the tin"), .shake(12), .act("Double strain into a chilled coupe"),
-                   .act("Garnish with a picked fudge cookie and a mint sprig")]),
+                   .act("Garnish with a picked fudge cookie and a mint sprig")],
+            bookNote: "The book lists a 3 oz batch; the batched spirits add up to 2.75 oz."),
 
         HouseDrink(
             id: "la-cliqua", name: "La Cliqua", style: "Quick shake · topped with Champagne",
@@ -230,7 +244,8 @@ enum HouseBook {
             photo: "drink-on-wednesdays",
             flow: [.act("Half-rim a Collins glass with hibiscus sugar"), .pours(.tin), .act("Add crushed ice to the tin"),
                    .shake(6), .act("Dirty dump into the Collins glass"), .act("Top up with crushed ice"),
-                   .act("Garnish with a dragon fruit slice")]),
+                   .act("Garnish with a dragon fruit slice")],
+            bookNote: "The menu line says coconut milk; the recipe says coconut cream."),
 
         HouseDrink(
             id: "pomiscuous", name: "Pomiscuous", style: "Shaken · strained over Fever-Tree",
@@ -246,20 +261,22 @@ enum HouseBook {
             components: [HouseComponent(name: "Components", lines: ["All components are purchased."])],
             photo: "drink-pomiscuous",
             flow: [.pours(.glassFirst), .pours(.tin), .act("Add ice to the tin"), .shake(10), .act("Strain into the Collins glass"),
-                   .act("Add ice"), .act("Garnish: mint bouquet, pom seeds, lime wheel")]),
+                   .act("Add ice"), .act("Garnish: mint bouquet, pom seeds, lime wheel")],
+            bookNote: "The ingredients list 1 oz Yuzu Lime Fever Tree; the build says about 2.5 oz."),
 
         HouseDrink(
             id: "emerald-island", name: "Emerald Island", style: "Shake · double strain over rocks",
             menu: "Mt. Gay Silver Rum, Matcha, Pandan Leaf Syrup, Coconut, Toasted Sesame",
-            ingredients: [i("1.5 oz", "Mt. Gay Silver Rum"), i("1.5 oz", "Vanilla Syrup"), i("Large scoop", "Matcha Powder"),
-                          i("1.5 oz", "Coco Real"), i(".5 oz", "Coconut Milk"), i("Pinch", "Toasted Sesame")],
+            ingredients: [i("1.5 oz", "Mt. Gay Silver Rum"), i("1 oz", "Vanilla Syrup"), i("Large scoop", "Matcha Powder"),
+                          i("1 oz", "Coco Real"), i("1 oz", "Coconut Milk"), i("Pinch", "Toasted Sesame")],
             glass: "Rocks", ice: "Rocks", build: "Shake, double strain", garnish: "Sprinkle Toasted Sesame",
             steps: ["Rum, vanilla, matcha, Coco Real, coconut milk and sesame into the tin", "Add ice and shake",
                     "Double strain over fresh rocks", "Sprinkle toasted sesame"],
             components: [HouseComponent(name: "Components", lines: ["All components are purchased."])],
             photo: "drink-emerald-island",
             flow: [.pours(.tin), .act("Add ice to the tin"), .shake(12), .act("Double strain over fresh ice in a rocks glass"),
-                   .act("Sprinkle toasted sesame")]),
+                   .act("Sprinkle toasted sesame")],
+            bookNote: "The menu line says pandan leaf syrup; the recipe says vanilla syrup."),
 
         HouseDrink(
             id: "orange-you-glad", name: "Orange You Glad", style: "Built in the glass · topped sparkling",
@@ -324,7 +341,7 @@ enum HouseBook {
             ingredients: [i(".5 oz", "Licor 43"), i("1 oz", "Fresh Espresso"), i(".5 oz", "Crème De Banana"),
                           i("2 slices", "Banana, muddled")],
             glass: "Specialty Glass", ice: "Rocks", build: "Muddle banana, dry shake, wet shake, fine strain",
-            garnish: "Brulée Banana Slice",
+            garnish: "Bruléed Banana Slices",
             steps: ["Muddle 2 banana slices in the tin", "Licor 43, espresso and crème de banana in", "Dry shake",
                     "Add ice, wet shake", "Fine strain over rocks in the specialty glass", "Brulée banana slice on a pick"],
             components: [carajilloComponents["banana"]!],
@@ -371,7 +388,8 @@ enum HouseBook {
             components: [HouseComponent(name: "Components", lines: ["All components are purchased."])],
             photo: "drink-everything-nice",
             flow: [.act("Pink sugar rim on the Collins glass"), .pours(.glassFirst), .pours(.tin), .act("Add ice to the tin"), .shake(10),
-                   .act("Strain into the Collins glass"), .act("Top with crushed ice"), .act("Garnish with a peach ring")]),
+                   .act("Strain into the Collins glass"), .act("Top with crushed ice"), .act("Garnish with a peach ring")],
+            bookNote: "The summary lists rocks ice; the recipe specifies crushed ice."),
     ]
 
     static func drink(_ id: String) -> HouseDrink? { drinks.first { $0.id == id } }

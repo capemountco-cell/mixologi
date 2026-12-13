@@ -47,6 +47,35 @@ final class TeamSpecTests: XCTestCase {
         XCTAssertEqual(c.count, 5)
     }
 
+    func testMenuBatchPrepAndPlacementAreChanges() {
+        var s = DrinkSpec(blackDoor)
+        s.menu = "Licor 43, Espresso"
+        s.batch = "2.5 oz batch"
+        s.components?[0].lines.append("Good for 1 day.")
+        let i = s.ingredients.firstIndex { $0.item == "Fresh Espresso" }!
+        s.ingredients[i].stage = .top
+        let c = SpecDiff.changes(from: DrinkSpec(blackDoor), to: s)
+        XCTAssertTrue(c.contains { $0.label == "Menu" && $0.kind == .changed })
+        XCTAssertTrue(c.contains(SpecChange(kind: .changed, label: "Batch", old: "2 oz batch", new: "2.5 oz batch")))
+        XCTAssertTrue(c.contains(SpecChange(kind: .changed, label: "Fresh Espresso", old: "tin", new: "top")))
+        XCTAssertTrue(c.contains { $0.label == "Prep: Blackberry Horchata Foam" && $0.kind == .changed })
+        XCTAssertEqual(c.count, 4)
+        let d = blackDoor.applying(s)
+        XCTAssertEqual(d.menu, "Licor 43, Espresso")
+        XCTAssertEqual(d.batch, "2.5 oz batch")
+        XCTAssertEqual(d.components[0].lines.last, "Good for 1 day.")
+    }
+
+    func testOlderSpecWithoutNewFieldsKeepsTheBook() throws {
+        let json = #"{"ingredients":[],"glass":"Coupe","ice":"None","garnish":"","steps":["Shake"]}"#
+        let s = try JSONDecoder().decode(DrinkSpec.self, from: Data(json.utf8))
+        XCTAssertNil(s.menu)
+        let d = blackDoor.applying(s)
+        XCTAssertEqual(d.menu, blackDoor.menu)
+        XCTAssertEqual(d.components, blackDoor.components)
+        XCTAssertFalse(SpecDiff.changes(from: s, to: s).contains { $0.label == "Menu" })
+    }
+
     func testSummaryCapsAtThree() {
         let c = (1...5).map { SpecChange(kind: .changed, label: "Step \($0)", old: "a", new: "b") }
         XCTAssertEqual(SpecDiff.summary(c), "Step 1 a → b · Step 2 a → b · Step 3 a → b · +2 more")
