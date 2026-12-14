@@ -353,31 +353,48 @@ struct ChangeDetailView: View {
     }
 }
 
-/// The itemised diff card, shared by the change view and the lead's review.
+/// The itemised diff, shared by the change view and the lead's review: the old value struck
+/// through and the new one in gold.
 struct ChangeList: View {
     let changes: [SpecChange]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("\(changes.count) \(changes.count == 1 ? "change" : "changes")").capsLabel(Theme.gold)
-            ForEach(Array(changes.enumerated()), id: \.offset) { n, c in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(kindLabel(c)).font(.system(size: 12)).foregroundStyle(Theme.textFaint)
-                    if !c.old.isEmpty {
-                        Text(c.old).font(.system(size: 15)).strikethrough().foregroundStyle(Theme.textFaint)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(changes.count) \(changes.count == 1 ? "change" : "changes")")
+                .font(.caps(11)).tracking(2.6).textCase(.uppercase).foregroundStyle(Theme.gold)
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(changes.enumerated()), id: \.offset) { n, c in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(kindLabel(c)).font(.system(size: 13)).foregroundStyle(Theme.textFaint)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 12) { values(c) }
+                            VStack(alignment: .leading, spacing: 4) { values(c) }
+                        }
                     }
-                    if !c.new.isEmpty {
-                        Text(c.new).font(.system(size: 15)).foregroundStyle(Theme.gold)
-                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(c.kind == .changed ? "\(c.label): was \(c.old), now \(c.new)" : c.short)
+                    if n < changes.count - 1 { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(c.kind == .changed ? "\(c.label): was \(c.old), now \(c.new)" : c.short)
-                if n < changes.count - 1 { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
             }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.panel))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.stroke))
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glass(20)
+    }
+
+    @ViewBuilder private func values(_ c: SpecChange) -> some View {
+        if !c.old.isEmpty {
+            Text(c.old).font(.system(size: 17)).strikethrough().foregroundStyle(Theme.textFaint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if !c.old.isEmpty && !c.new.isEmpty {
+            Image(systemName: "arrow.right").font(.system(size: 13)).foregroundStyle(Theme.textFaint)
+        }
+        if !c.new.isEmpty {
+            Text(c.new).font(.system(size: 17)).foregroundStyle(Theme.gold)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func kindLabel(_ c: SpecChange) -> String {
