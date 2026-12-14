@@ -9,8 +9,9 @@ extension EnvironmentValues {
     }
 }
 
-/// Tonight: the one screen to open before service. A mixologist sees what changed, what to
-/// review and what to practise; a lead sees their latest change, who has caught up, and the team.
+/// Tonight: the shift's agenda. Today's date, who's on and who has caught up (lead), what to study
+/// (mixologist) and what changed. Only real team data; tasks and 86'd items come once the team
+/// backend serves them.
 struct TonightView: View {
     @AppStorage(AppMode.key) private var modeRaw = AppMode.mixologist.rawValue
     @AppStorage(SettingsKey.name) private var name = ""
@@ -26,13 +27,14 @@ struct TonightView: View {
     @State private var editing: HouseDrink?
     @State private var pickingDrink = false
     @State private var reminding = false
+    @State private var reminded = false
 
     private var mode: AppMode { AppMode(rawValue: modeRaw) ?? .mixologist }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
                     header
                     if mode == .lead { leadContent } else { mixologistContent }
                 }
@@ -73,47 +75,31 @@ struct TonightView: View {
     // MARK: Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             ScreenHeader(title: "Tonight") {
                 RoundIconButton(symbol: "waveform", label: "Talk to Hope") { talking = .quiz }
             }
-            HStack(alignment: .center, spacing: 12) {
-                Text(mode == .lead ? (team.team?.name ?? "Your bar") : "Ready for service")
-                    .font(.display(30)).foregroundStyle(Theme.text)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                Spacer(minLength: 8)
-                Text(mode == .lead ? "Lead" : "Mixologist").font(.caps(9)).tracking(1.4).textCase(.uppercase)
-                    .foregroundStyle(Color.black)
-                    .padding(.horizontal, 9).frame(height: 20)
-                    .background(Capsule().fill(Theme.gold))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .center, spacing: 10) {
+                    Text(Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                        .font(.display(32)).foregroundStyle(Theme.text)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength: 8)
+                    Text(mode == .lead ? "Lead" : "Mixologist").font(.caps(10)).tracking(1.8).textCase(.uppercase)
+                        .foregroundStyle(Color(hex: 0x0A0906))
+                        .padding(.horizontal, 9).frame(height: 20)
+                        .background(Capsule().fill(Theme.gold))
+                }
             }
+            .accessibilityElement(children: .combine)
         }
     }
 
     // MARK: Mixologist
 
     @ViewBuilder private var mixologistContent: some View {
-        if let c = team.unseen.first(where: { $0.mine != true }) {
-            changeCard(c)
-        }
-        studyCard
-        if let d = nextDrink {
-            Button { picked = d } label: {
-                HStack(spacing: 14) {
-                    DrinkThumb(drink: d, size: 56)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Practise \(d.name)").font(.system(size: 16)).foregroundStyle(Theme.text)
-                        Text("Build it on camera with Hope").font(.system(size: 13)).foregroundStyle(Theme.textDim)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(Theme.textFaint)
-                }
-                .padding(14)
-                .glass(22)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
+        beforeShiftCard
+        if team.team != nil { changedSection }
         if team.team == nil {
             Button { openTab(.me) } label: {
                 Text("On a team? Join it in Me to get spec changes the moment your lead makes them.")
@@ -126,121 +112,40 @@ struct TonightView: View {
         }
     }
 
-    /// A spec change from the team this phone hasn't opened yet: who made it, and exactly what moved.
-    private func changeCard(_ c: TeamChange) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Avatar(name: c.author_name, image: c.authorImage, size: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    (Text(c.author_name).fontWeight(.semibold) + Text(" changed \(c.drink_name)"))
-                        .font(.system(size: 16)).foregroundStyle(Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("\(c.changes.count) \(c.changes.count == 1 ? "change" : "changes") · \(c.date.formatted(.relative(presentation: .named)))")
-                        .font(.system(size: 13)).foregroundStyle(Theme.textDim)
-                }
-            }
-            VStack(spacing: 8) {
-                ForEach(Array(c.changes.prefix(4).enumerated()), id: \.offset) { _, ch in diffRow(ch) }
-                if c.changes.count > 4 {
-                    Text("+ \(c.changes.count - 4) more").font(.system(size: 13)).foregroundStyle(Theme.textDim)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            if !c.note.isEmpty {
-                Text("\u{201C}\(c.note)\u{201D}").font(.system(size: 14)).foregroundStyle(Theme.textDim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: 10) {
-                Button { team.markSeen([c.id]) } label: {
-                    Text("Got it").font(.caps(12)).tracking(2).textCase(.uppercase).foregroundStyle(Theme.text)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .overlay(Capsule().stroke(Color.white.opacity(0.16)))
-                }
-                .buttonStyle(.plain)
-                Button {
-                    team.markSeen([c.id])
-                    if let d = team.drink(c.drink_id) { study = StudyRequest(drinks: [d], mode: .full) }
-                } label: {
-                    Text("Learn it").font(.caps(12)).tracking(2).textCase(.uppercase).foregroundStyle(Color.black)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(Capsule().fill(Theme.gold))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.panelRaised))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.gold.opacity(0.35)))
-        .contentShape(Rectangle())
-        .onTapGesture { opening = c }
-        .accessibilityAction(named: "Open change") { opening = c }
-    }
-
-    private func diffRow(_ ch: SpecChange) -> some View {
-        HStack(spacing: 8) {
-            Text(ch.kind == .changed ? ch.label : ch.short).font(.system(size: 15)).foregroundStyle(Theme.text)
-                .lineLimit(2)
-            Spacer(minLength: 6)
-            if ch.kind == .changed {
-                Text(Self.amount(ch.old, label: ch.label)).font(.system(size: 14)).strikethrough().foregroundStyle(Theme.textFaint)
-                Text(Self.amount(ch.new, label: ch.label)).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.gold)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(ch.kind == .changed ? "\(ch.label): was \(ch.old), now \(ch.new)" : ch.short)
-    }
-
-    /// "1.5 oz Vanilla Syrup" shows as "1.5 oz" when the row already names the ingredient.
-    static func amount(_ s: String, label: String) -> String {
-        guard s.count > label.count, s.hasSuffix(label) else { return s }
-        return String(s.dropLast(label.count)).trimmingCharacters(in: .whitespaces)
-    }
-
-    private var studyCard: some View {
+    /// Study before service: unread changes and specs due, with one button into a session.
+    private var beforeShiftCard: some View {
         let due = memory.due
         let drinks = team.drinks
-        return Button {
-            let ids = due.isEmpty ? Array(drinks.shuffled().prefix(5)).map(\.id) : due
-            study = StudyRequest(drinks: ids.compactMap(team.drink), mode: .full)
-        } label: {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 14) {
-                    HStack(spacing: -10) {
-                        ForEach(due.prefix(3).compactMap(team.drink)) { d in
-                            DrinkThumb(drink: d, size: 40).overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.panel, lineWidth: 2))
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(due.isEmpty ? "Nothing due tonight" : "\(due.count) \(due.count == 1 ? "drink" : "drinks") to review")
-                            .font(.system(size: 16)).foregroundStyle(Theme.text)
-                        Text("About \(max(1, due.count * 2)) minutes · \(memory.memorised) of \(drinks.count) memorised")
-                            .font(.system(size: 13)).foregroundStyle(Theme.textDim)
-                    }
-                    Spacer(minLength: 0)
-                }
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Theme.chip)
-                        Capsule().fill(Theme.gold).frame(width: g.size.width * Double(memory.memorised) / Double(max(1, drinks.count)))
-                    }
-                }
-                .frame(height: 4)
-                .accessibilityHidden(true)
-                Text(due.isEmpty ? "Quiz me anyway" : "Start studying")
-                    .font(.caps(12)).tracking(2).textCase(.uppercase).foregroundStyle(Theme.text)
+        let unread = team.team == nil ? 0 : team.unseen.filter { $0.mine != true }.count
+        let line: String = {
+            let specs = "\(due.count) \(due.count == 1 ? "spec" : "specs") due"
+            if unread > 0 { return "\(unread) changed \(unread == 1 ? "drink" : "drinks") to read, \(specs)" }
+            return due.isEmpty ? "Nothing due tonight" : specs
+        }()
+        return VStack(alignment: .leading, spacing: 0) {
+            SectionCaps(title: "Before your shift")
+            Text(line).font(.system(size: 17)).foregroundStyle(Theme.text).padding(.top, 8)
+            Text("About \(max(2, (due.count + unread) * 2)) minutes with Hope · \(memory.memorised) of \(drinks.count) memorised")
+                .font(.system(size: 14)).foregroundStyle(Theme.textDim).padding(.top, 4)
+            StudyBar(value: Double(memory.memorised) / Double(max(1, drinks.count)))
+                .padding(.top, 12)
+            Button {
+                let changed = team.unseen.filter { $0.mine != true }.compactMap { team.drink($0.drink_id) }
+                let dueDrinks = due.compactMap(team.drink)
+                var list = changed + dueDrinks.filter { d in !changed.contains { $0.id == d.id } }
+                if list.isEmpty { list = Array(drinks.shuffled().prefix(5)) }
+                study = StudyRequest(drinks: list, mode: .full)
+            } label: {
+                Text(unread > 0 ? "Study the changes" : (due.isEmpty ? "Quiz me anyway" : "Start studying"))
+                    .font(.caps(12)).tracking(2).textCase(.uppercase).foregroundStyle(Color(hex: 0x0A0906))
                     .frame(maxWidth: .infinity, minHeight: 48)
-                    .overlay(Capsule().stroke(Theme.gold.opacity(0.4)))
+                    .background(Capsule().fill(Theme.gold))
             }
-            .padding(18)
-            .glass(22)
+            .buttonStyle(.plain)
+            .padding(.top, 14)
         }
-        .buttonStyle(.plain)
-    }
-
-    /// What to practise next: the first drink that's due, else the weakest one.
-    private var nextDrink: HouseDrink? {
-        if let id = memory.due.first, let d = team.drink(id) { return d }
-        return team.drinks.min { memory.deck.strength($0.id) < memory.deck.strength($1.id) }
+        .padding(16)
+        .agendaCard()
     }
 
     // MARK: Lead
@@ -252,117 +157,155 @@ struct TonightView: View {
                 Text("Create a team and share its code. Every spec you change reaches your team with your photo and name, and you'll see who has caught up.")
                     .font(.system(size: 14)).foregroundStyle(Theme.textDim)
                     .fixedSize(horizontal: false, vertical: true)
-                PrimaryButton(title: "Set up the team", symbol: "person.2") { openTab(.team) }
+                GoldActionButton(title: "Set up the team", symbol: "person.2") { openTab(.team) }
             }
-            .padding(18)
-            .glass(22)
+            .padding(16)
+            .agendaCard()
         } else {
-            if let c = team.changes.first(where: { $0.mine == true }) { myChangeCard(c) }
-            Button { pickingDrink = true } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "pencil").font(.system(size: 15, weight: .medium))
-                    Text("Change a spec").font(.caps(13)).tracking(2.6).textCase(.uppercase)
-                }
-                .foregroundStyle(Color.black)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .background(Capsule().fill(Theme.gold))
-            }
-            .buttonStyle(.plain)
-            if let c = team.unseen.first(where: { $0.mine != true }) { changeCard(c) }
-            teamList
+            onTonightCard
+            GoldActionButton(title: "Change a spec", symbol: "pencil") { pickingDrink = true }
+            changedSection
         }
     }
 
-    /// The lead's latest change, with a face for everyone and who has seen it.
-    private func myChangeCard(_ c: TeamChange) -> some View {
-        let latest = team.changes.first?.id == c.id
-        let others = team.members.filter { $0.is_me != true }
-        let seenCount = latest ? others.filter { $0.seen_latest == true }.count : min(others.count, c.seen_count ?? 0)
-        let notSeen = latest ? others.filter { $0.seen_latest != true } : []
+    /// The team, ringed in gold once they've read the latest change, and a button to nudge the rest.
+    private var onTonightCard: some View {
+        let crew: [CrewMember] = team.members.filter { $0.is_me != true }.prefix(10).map {
+            CrewMember(name: $0.firstName, image: $0.photo, caughtUp: $0.seen_latest == true)
+        }
+        let caught = crew.filter(\.caughtUp).count
+        let behind = crew.filter { !$0.caughtUp }
         return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                if let d = HouseBook.drink(c.drink_id) { DrinkThumb(drink: d, size: 44) }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("You changed \(c.drink_name)").font(.system(size: 16)).foregroundStyle(Theme.text)
-                    Text("\(c.changes.count) \(c.changes.count == 1 ? "change" : "changes") · \(c.date.formatted(.relative(presentation: .named)))")
-                        .font(.system(size: 13)).foregroundStyle(Theme.textDim)
+            HStack(alignment: .firstTextBaseline) {
+                SectionCaps(title: "Your team")
+                Spacer()
+                if !crew.isEmpty {
+                    Text("\(caught) of \(crew.count) caught up").font(.system(size: 13)).foregroundStyle(Theme.textDim)
                 }
             }
-            if !others.isEmpty {
-                HStack(spacing: 12) {
-                    HStack(spacing: -8) {
-                        ForEach(Array(others.prefix(6).enumerated()), id: \.offset) { _, m in
-                            Avatar(name: m.name, image: m.photo, size: 32, ring: true, seen: !latest || m.seen_latest == true)
-                                .background(Circle().fill(Theme.panelRaised))
+            if crew.isEmpty {
+                Text("No one else has joined yet. Share your code from the Team tab.")
+                    .font(.system(size: 14)).foregroundStyle(Theme.textDim)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 14) {
+                    ForEach(Array(crew.enumerated()), id: \.offset) { _, p in
+                        VStack(spacing: 6) {
+                            Avatar(name: p.name, image: p.image, size: 44)
+                                .padding(2)
+                                .overlay(Circle().stroke(p.caughtUp ? Theme.gold : Color.white.opacity(0.12), lineWidth: 2))
+                            Text(p.name).font(.system(size: 12)).foregroundStyle(Theme.text).lineLimit(1)
+                            Text(p.caughtUp ? "Caught up" : (reminded ? "Reminded" : "Not read"))
+                                .font(.system(size: 11)).foregroundStyle(p.caughtUp ? Theme.textDim : Theme.pink)
+                                .lineLimit(1).minimumScaleFactor(0.8)
                         }
+                        .accessibilityElement(children: .combine)
                     }
-                    (Text("\(seenCount) of \(others.count)").fontWeight(.semibold) + Text(" seen it"))
-                        .font(.system(size: 15)).foregroundStyle(Theme.text)
                 }
-                .accessibilityElement(children: .combine)
             }
-            if !notSeen.isEmpty {
+            if !behind.isEmpty {
                 Button {
                     reminding = true
                     Task {
-                        await team.remind()
+                        let ok = await team.remind()
                         reminding = false
+                        reminded = ok
                     }
                 } label: {
                     HStack(spacing: 8) {
                         if reminding { ProgressView().controlSize(.small).tint(Theme.gold) }
-                        Text("Remind " + Self.names(notSeen.map(\.name)))
-                            .font(.caps(12)).tracking(2).textCase(.uppercase)
+                        Text(reminded ? "Reminded " + Self.names(behind.map(\.name))
+                                      : "Remind the \(behind.count) who haven\u{2019}t read")
+                            .font(.caps(11)).tracking(1.8).textCase(.uppercase)
                             .lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .foregroundStyle(Theme.gold)
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .overlay(Capsule().stroke(Theme.gold.opacity(0.5)))
+                    .overlay(Capsule().stroke(Theme.gold.opacity(0.35)))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .disabled(reminding)
+                .disabled(reminding || reminded)
                 .accessibilityHint("Sends them a notification from you")
             }
         }
-        .padding(18)
-        .glass(22)
-        .contentShape(Rectangle())
-        .onTapGesture { opening = c }
-        .accessibilityAction(named: "Open change") { opening = c }
+        .padding(16)
+        .agendaCard()
     }
 
-    private var teamList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Your team").capsLabel(Theme.textDim)
+    // MARK: Shared sections
+
+    /// Recent spec changes: the lead sees who has read each, a mixologist marks them read.
+    private var changedSection: some View {
+        let others = max(team.members.count - 1, 0)
+        let items: [AgendaChange] = team.changes.prefix(3).map { c in
+                AgendaChange(id: c.id, drink: team.drink(c.drink_id) ?? HouseBook.drink(c.drink_id), name: c.drink_name,
+                             what: c.changes.prefix(2).map(\.short).joined(separator: ". "),
+                             by: (c.mine == true ? "You" : c.author_name) + " · " + c.date.formatted(.relative(presentation: .named)),
+                             byName: c.author_name, byImage: c.authorImage,
+                             read: c.mine == true ? "Read by \(min(others, c.seen_count ?? 0)) of \(others)" : nil,
+                             seen: c.seen_by_me == true || c.mine == true, change: c)
+            }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionCaps(title: "Changed for tonight")
                 Spacer()
-                Button("See all") { openTab(.team) }.font(.system(size: 14)).foregroundStyle(Theme.gold)
-                    .frame(minHeight: 44)
+                Text("latest").font(.system(size: 13)).foregroundStyle(Theme.textFaint)
             }
-            ForEach(Array(team.members.prefix(5).enumerated()), id: \.offset) { _, m in
-                HStack(spacing: 12) {
-                    Avatar(name: m.name, image: m.photo, size: 40, ring: m.is_me == true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(m.is_me == true ? "\(m.name) (you)" : m.name).font(.system(size: 16)).foregroundStyle(Theme.text)
-                        if let p = m.progress, let n = m.memorised, let t = m.deck_total {
-                            HStack(spacing: 8) {
-                                StudyBar(value: p).frame(width: 72)
-                                Text("\(n)/\(t) memorised").font(.system(size: 12)).foregroundStyle(Theme.textDim)
-                            }
-                        } else {
-                            Text(m.role == "lead" ? "Lead" : "Mixologist").font(.system(size: 13)).foregroundStyle(Theme.textDim)
-                        }
-                    }
-                    Spacer()
-                    if m.is_me != true {
-                        Text(m.seen_latest == true ? "Seen" : "Not yet").font(.system(size: 13))
-                            .foregroundStyle(m.seen_latest == true ? Theme.textDim : Theme.pink)
-                    }
-                }
-                .accessibilityElement(children: .combine)
+            .padding(.top, 8)
+            if items.isEmpty {
+                Text("No spec changes yet.").font(.system(size: 14)).foregroundStyle(Theme.textDim)
             }
+            ForEach(items) { c in changeRow(c) }
         }
+    }
+
+    private func changeRow(_ c: AgendaChange) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                if let d = c.drink { DrinkThumb(drink: d, size: 60) }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(c.name).font(.system(size: 16)).foregroundStyle(Theme.text)
+                    Text(c.what).font(.system(size: 14)).foregroundStyle(Theme.textDim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                Avatar(name: c.byName, image: c.byImage, size: 22)
+                Text(c.by).font(.system(size: 13)).foregroundStyle(Theme.textFaint).lineLimit(1)
+                Spacer(minLength: 6)
+                if let read = c.read {
+                    Text(read).font(.system(size: 13)).foregroundStyle(Theme.gold)
+                } else {
+                    let seen = c.seen
+                    Button {
+                        if let ch = c.change { team.markSeen([ch.id]) }
+                    } label: {
+                        Text(seen ? "Read" : "Mark as read").font(.system(size: 13))
+                            .foregroundStyle(seen ? Theme.textFaint : Theme.gold)
+                            .padding(.horizontal, 12).frame(minHeight: 32)
+                            .overlay(Capsule().stroke(seen ? Color.white.opacity(0.12) : Theme.gold.opacity(0.4)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(seen)
+                    .frame(minHeight: 44)
+                }
+            }
+            .padding(.top, 10)
+            .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1) }
+        }
+        .padding(14)
+        .agendaCard()
+        .contentShape(Rectangle())
+        .onTapGesture { if let ch = c.change { opening = ch } else if let d = c.drink { picked = d } }
+        .accessibilityAction(named: "Open") { if let ch = c.change { opening = ch } else if let d = c.drink { picked = d } }
+    }
+
+    /// "1.5 oz Vanilla Syrup" shows as "1.5 oz" when the row already names the ingredient.
+    static func amount(_ s: String, label: String) -> String {
+        guard s.count > label.count, s.hasSuffix(label) else { return s }
+        return String(s.dropLast(label.count)).trimmingCharacters(in: .whitespaces)
     }
 
     static func names(_ list: [String]) -> String {
@@ -391,4 +334,41 @@ struct StudyBar: View {
         .accessibilityElement()
         .accessibilityLabel("\(Int((value * 100).rounded())) percent memorised")
     }
+}
+
+// MARK: - Agenda pieces
+
+private struct SectionCaps: View {
+    var title: String
+    var body: some View {
+        Text(title).font(.caps(11)).tracking(2.6).textCase(.uppercase).foregroundStyle(Theme.gold)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private extension View {
+    func agendaCard() -> some View {
+        background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.panel))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.stroke))
+    }
+}
+
+struct CrewMember {
+    var name: String
+    var image: UIImage?
+    var caughtUp: Bool
+}
+
+struct AgendaChange: Identifiable {
+    var id: String
+    var drink: HouseDrink?
+    var name: String
+    var what: String
+    var by: String
+    var byName: String
+    var byImage: UIImage?
+    /// The lead's read count; nil shows a Mark as read button instead.
+    var read: String?
+    var seen: Bool
+    var change: TeamChange?
 }
