@@ -87,6 +87,7 @@ struct RootView: View {
     @AppStorage(AppMode.key) private var modeRaw = AppMode.mixologist.rawValue
     @AppStorage(AppMode.chosenKey) private var modeChosen = false
     @State private var tab: AppTab = .tonight
+    @State private var keyboardUp = false
 
     private var mode: AppMode { AppMode(rawValue: modeRaw) ?? .mixologist }
 
@@ -174,21 +175,28 @@ struct RootView: View {
 
     private var mainTabs: some View {
         let tabs = AppTab.tabs(for: mode)
-        return TabView(selection: $tab) {
-            ForEach(tabs) { t in
-                screen(t)
-                    .tag(t)
-                    .toolbar(.hidden, for: .tabBar)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: IconTabBar.height) }
+        // The bar sits under the screens, not over them, so no screen can scroll content behind it.
+        return VStack(spacing: 0) {
+            TabView(selection: $tab) {
+                ForEach(tabs) { t in
+                    screen(t)
+                        .tag(t)
+                        .toolbar(.hidden, for: .tabBar)
+                }
+            }
+            // Changing mode adds or removes the Team tab; a TabView whose pages change under it can
+            // leave the selected page blank, so start it fresh for each mode (the selected tab is kept).
+            .id(modeRaw)
+            .overlay(alignment: .top) { StatusBarScrim() }
+            if !keyboardUp {
+                IconTabBar(tabs: tabs, selection: $tab,
+                           badges: team.unseen.contains { $0.mine != true } ? [.tonight: team.unseen.count] : [:])
             }
         }
-        // Changing mode adds or removes the Team tab; a TabView whose pages change under it can
-        // leave the selected page blank, so start it fresh for each mode (the selected tab is kept).
-        .id(modeRaw)
-        .overlay(alignment: .bottom) {
-            IconTabBar(tabs: tabs, selection: $tab,
-                       badges: team.unseen.contains { $0.mine != true } ? [.tonight: team.unseen.count] : [:])
-        }
+        .background(Theme.bg.ignoresSafeArea())
+        // Like the system tab bar, ours steps aside while the keyboard is up.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .environment(\.openTab) { t in
             withAnimation(.easeOut(duration: 0.2)) { tab = tabs.contains(t) ? t : .me }
         }

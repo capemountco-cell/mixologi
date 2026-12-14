@@ -363,3 +363,20 @@ struct NumberTile: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+/// A dark fade under the status bar, so pages scrolling up don't show through the clock and battery.
+struct StatusBarScrim: View {
+    var body: some View {
+        GeometryReader { g in
+            let top = g.safeAreaInsets.top
+            LinearGradient(stops: [.init(color: Theme.bg, location: 0),
+                                   .init(color: Theme.bg.opacity(0.85), location: top / (top + 10)),
+                                   .init(color: Theme.bg.opacity(0), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: top + 10)
+                .offset(y: -top)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
