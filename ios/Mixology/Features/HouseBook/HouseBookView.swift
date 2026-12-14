@@ -92,8 +92,7 @@ struct HouseBookView: View {
     }
 
     private var header: some View {
-        VStack(spacing: 4) {
-            ScreenHeader(title: HouseBook.title) {
+        ScreenHeader(title: HouseBook.title, subtitle: HouseBook.subtitle) {
                 RoundIconButton(symbol: "waveform", label: "Talk to Hope") { talking = .quiz }
             } trailing: {
                 RoundIconButton(symbol: "person.2", label: team.unseen.isEmpty ? "Your team" : "Your team, \(team.unseen.count) new changes") { showTeam = true }
@@ -105,8 +104,6 @@ struct HouseBookView: View {
                                 .accessibilityHidden(true)
                         }
                     }
-            }
-            Text(HouseBook.subtitle).capsLabel(Theme.gold, size: 10)
         }
     }
 

@@ -236,11 +236,22 @@ struct RoundIcon: View {
 /// and room for a round button on each side. Tab screens draw it at the top of their content.
 struct ScreenHeader<Leading: View, Trailing: View>: View {
     var title: String
+    /// A small gold line set tight under the title; the pair stays centred between the buttons.
+    var subtitle: String? = nil
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
     var body: some View {
         ZStack {
-            HeaderTitle(title: title).padding(.horizontal, 56)
+            VStack(spacing: 3) {
+                HeaderTitle(title: title)
+                if let subtitle {
+                    Text(subtitle).font(.caps(10)).tracking(2.4).textCase(.uppercase)
+                        .foregroundStyle(Theme.gold)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+            }
+            .padding(.horizontal, 56)
+            .accessibilityElement(children: .combine)
             HStack(spacing: 8) {
                 leading
                 Spacer(minLength: 0)
@@ -252,13 +263,15 @@ struct ScreenHeader<Leading: View, Trailing: View>: View {
 }
 
 extension ScreenHeader where Leading == EmptyView {
-    init(title: String, @ViewBuilder trailing: () -> Trailing) {
-        self.title = title; self.leading = EmptyView(); self.trailing = trailing()
+    init(title: String, subtitle: String? = nil, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title; self.subtitle = subtitle; self.leading = EmptyView(); self.trailing = trailing()
     }
 }
 
 extension ScreenHeader where Leading == EmptyView, Trailing == EmptyView {
-    init(title: String) { self.title = title; self.leading = EmptyView(); self.trailing = EmptyView() }
+    init(title: String, subtitle: String? = nil) {
+        self.title = title; self.subtitle = subtitle; self.leading = EmptyView(); self.trailing = EmptyView()
+    }
 }
 
 struct HeaderTitle: View {

@@ -21,14 +21,13 @@ struct TeamView: View {
         MaybeStack(embedded: embedded) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    VStack(spacing: 4) {
-                        if !embedded {
-                            ScreenHeader(title: "Team") {
-                                if !asTab { RoundIconButton(symbol: "xmark", label: "Close") { dismiss() } }
-                            } trailing: { EmptyView() }
-                        }
+                    if embedded {
                         Text(store.team?.name ?? "Your bar").capsLabel(Theme.gold, size: 10)
                             .frame(maxWidth: .infinity)
+                    } else {
+                        ScreenHeader(title: "Team", subtitle: store.team?.name ?? "Your bar") {
+                            if !asTab { RoundIconButton(symbol: "xmark", label: "Close") { dismiss() } }
+                        } trailing: { EmptyView() }
                     }
                     if let team = store.team { joined(team) } else { notJoined }
                     if let e = store.error {
