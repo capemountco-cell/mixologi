@@ -28,6 +28,7 @@ struct TeamView: View {
                         ScreenHeader(title: "Team", subtitle: store.team?.name ?? "Your bar") {
                             if !asTab { RoundIconButton(symbol: "xmark", label: "Close") { dismiss() } }
                         } trailing: { EmptyView() }
+                        .padding(.bottom, 8)
                     }
                     if let team = store.team { joined(team) } else { notJoined }
                     if let e = store.error {

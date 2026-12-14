@@ -29,6 +29,7 @@ struct MeView: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("Hope & settings")
                     }
+                    .padding(.bottom, 8)
                     profile
                     modeSwitch
                     alerts

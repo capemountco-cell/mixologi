@@ -12,7 +12,7 @@ struct PracticeHubView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    ScreenHeader(title: "Practice")
+                    ScreenHeader(title: "Practice").padding(.bottom, 10)
                     NavigationLink { ShakeSchoolView() } label: { continueCard }
                         .buttonStyle(.plain)
                     Text("Pick how to practise").capsLabel(Theme.textDim).padding(.top, 4)

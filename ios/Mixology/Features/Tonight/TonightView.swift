@@ -75,7 +75,7 @@ struct TonightView: View {
     // MARK: Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 26) {
             ScreenHeader(title: "Tonight") {
                 RoundIconButton(symbol: "waveform", label: "Talk to Hope") { talking = .quiz }
             }

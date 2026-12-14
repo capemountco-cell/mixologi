@@ -57,7 +57,7 @@ struct HouseBookView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    header
+                    header.padding(.bottom, 4)
                     if let c = team.unseen.first { changedCard(c) }
                     progressCard
                     SectionHeader(title: "Cocktails", trailing: "\(singles.count)")
