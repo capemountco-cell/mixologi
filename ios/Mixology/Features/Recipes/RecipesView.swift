@@ -26,12 +26,16 @@ struct RecipesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     PageToggle(page: $page)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(page == .recipes ? "RECIPES" : "BAR SCAN").font(.display(40)).foregroundStyle(Theme.text)
+                    VStack(spacing: 6) {
+                        ScreenHeader(title: page == .recipes ? "RECIPES" : "BAR SCAN")
                         Text(page == .recipes ? "Build a drink step by step while Hope measures every pour, shake and stir."
                              : "Photograph what's on your bar. Hope reads it all and invents three drinks from what you have.")
-                            .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.textDim)
+                            .font(.system(size: 15)).foregroundStyle(Theme.textDim)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 12)
                     }
+                    .frame(maxWidth: .infinity)
                     if page == .scan {
                         BarScanView(model: scan) { r in picked = r }
                     } else {

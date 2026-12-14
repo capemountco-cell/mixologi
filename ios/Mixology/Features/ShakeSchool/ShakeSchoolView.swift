@@ -27,8 +27,7 @@ struct ShakeSchoolView: View {
             if let s = selected { detailCard(s).padding(12) }
         }
         .background(LuxeBackground())
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
+        .screenTitle("Shake School")
         .toolbar {
             if store.canGenerate {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -48,23 +47,18 @@ struct ShakeSchoolView: View {
         .navigationDestination(isPresented: $showStudio) { ShakeStudioView(embedded: true) }
     }
 
+    /// Streak and XP, centred under the screen title.
     private var header: some View {
-        HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Shake School").capsLabel(Theme.gold)
-                Text("Your path").font(.display(34)).foregroundStyle(Theme.text)
+        HStack(spacing: 18) {
+            HStack(spacing: 6) {
+                Image(systemName: "flame.fill").foregroundStyle(progress.liveStreak() > 0 ? Theme.amber : Theme.textFaint)
+                Text("\(progress.liveStreak())").font(.display(24)).foregroundStyle(Theme.text)
             }
-            Spacer()
-            HStack(spacing: 14) {
-                HStack(spacing: 4) {
-                    Image(systemName: "flame.fill").foregroundStyle(progress.liveStreak() > 0 ? Theme.amber : Theme.textFaint)
-                    Text("\(progress.liveStreak())").font(.display(24)).foregroundStyle(Theme.text)
-                }
-                Text("\(progress.xp) XP").font(.caps(12)).tracking(2).foregroundStyle(Theme.gold)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(progress.liveStreak()) day streak, \(progress.xp) XP")
+            Text("\(progress.xp) XP").font(.caps(12)).tracking(2).foregroundStyle(Theme.gold)
         }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(progress.liveStreak()) day streak, \(progress.xp) XP")
     }
 
     private var goalCard: some View {

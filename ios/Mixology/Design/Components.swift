@@ -258,6 +258,8 @@ struct ScreenHeader<Leading: View, Trailing: View>: View {
                 trailing
             }
         }
+        // Always the full width, so the title is centred on the screen even with no buttons beside it.
+        .frame(maxWidth: .infinity)
         .frame(height: 44)
     }
 }
