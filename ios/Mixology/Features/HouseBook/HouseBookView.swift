@@ -47,6 +47,8 @@ struct HouseBookView: View {
     @State private var talking: HopeTalkRequest?
     @State private var editing: HouseDrink?
     @State private var edits = RecipeEdits.shared
+    @State private var cheatSheet: SharedFile?
+    @State private var cheatFailed = false
 
     /// The book as the team has it: printed specs with the latest team changes applied.
     private var drinks: [HouseDrink] { team.drinks }
@@ -60,6 +62,7 @@ struct HouseBookView: View {
                     header.padding(.bottom, 4)
                     if let c = team.unseen.first { changedCard(c) }
                     progressCard
+                    cheatSheetCard
                     SectionHeader(title: "Cocktails", trailing: "\(singles.count)")
                     VStack(spacing: 10) {
                         ForEach(singles) { d in row(d) }
@@ -88,7 +91,43 @@ struct HouseBookView: View {
             .sheet(item: $editing) { d in SpecEditorView(drink: d) }
             .fullScreenCover(item: $talking) { r in TalkToHopeView(request: r) }
             .fullScreenCover(item: $study) { r in StudyView(drinks: r.drinks, mode: r.mode) }
+            .sheet(item: $cheatSheet) { f in ShareSheet(items: [f.url]).ignoresSafeArea() }
+            .alert("Couldn't make the cheat sheet", isPresented: $cheatFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Try again in a moment.")
+            }
         }
+    }
+
+    /// One tap: every spec as the team has it, with a memory cue, laid out to print on one sheet.
+    private var cheatSheetCard: some View {
+        Button {
+            do { cheatSheet = SharedFile(url: try CheatSheetPDF.make(drinks: drinks)) }
+            catch { cheatFailed = true }
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "printer")
+                    .font(.system(size: 18, weight: .regular)).foregroundStyle(Theme.gold)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Theme.gold.opacity(0.12)))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Cheat sheet").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text)
+                    Text("Every spec and its memory cue on one sheet. Print it or save it.")
+                        .font(.system(size: 13, weight: .light)).foregroundStyle(Theme.textDim)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "square.and.arrow.up").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.textFaint)
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.panelRaised))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.white.opacity(0.09)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Cheat sheet")
+        .accessibilityHint("Makes a printable PDF of every spec with a memory cue")
     }
 
     private var header: some View {
@@ -439,4 +478,9 @@ struct HouseDrinkDetail: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.panel))
     }
+}
+
+struct SharedFile: Identifiable {
+    let id = UUID()
+    let url: URL
 }
