@@ -34,6 +34,10 @@ struct MeView: View {
                     modeSwitch
                     alerts
                     links
+                    Text("Mixology \(Bundle.main.appVersion)")
+                        .font(.system(size: 12)).foregroundStyle(Theme.textFaint)
+                        .frame(maxWidth: .infinity).padding(.top, 6)
+                        .accessibilityLabel("Version \(Bundle.main.appVersion)")
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)

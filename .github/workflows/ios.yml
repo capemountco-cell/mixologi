@@ -22,6 +22,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Read the version
+        id: ver
+        run: |
+          V=$(grep -E '^\s*MARKETING_VERSION:' project.yml | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "Version $V, build ${{ github.run_number }}"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "build=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
       - name: Show toolchain
         run: xcodebuild -version && swift --version
 
@@ -64,21 +72,23 @@ jobs:
             -project Mixology.xcodeproj -scheme Mixology -configuration Release \
             -sdk iphoneos -destination "generic/platform=iOS" \
             -derivedDataPath build/release \
+            CURRENT_PROJECT_VERSION=${{ steps.ver.outputs.build }} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tee build.log | grep -E "error:|\*\* BUILD" || true
           grep -q "\*\* BUILD SUCCEEDED \*\*" build.log
 
       - name: Package .ipa
         run: |
-          rm -rf Payload Mixology.ipa
+          rm -rf Payload *.ipa
           mkdir Payload
           cp -R build/release/Build/Products/Release-iphoneos/Mixology.app Payload/
-          zip -qry Mixology.ipa Payload
-          ls -lh Mixology.ipa
+          /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" -c "Print CFBundleVersion" Payload/Mixology.app/Info.plist
+          zip -qry "Mixology-${{ steps.ver.outputs.version }}-build${{ steps.ver.outputs.build }}.ipa" Payload
+          ls -lh *.ipa
 
       - uses: actions/upload-artifact@v4
         with:
           name: Mixology-ipa
-          path: ios/Mixology.ipa
+          path: ios/Mixology-*.ipa
           if-no-files-found: error
 
       - name: Record the cheat sheet how-to video
