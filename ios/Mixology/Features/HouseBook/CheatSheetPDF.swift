@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import PDFKit
 
 /// Builds the printable cheat sheet: US Letter pages, three drink cards across, the flight as a table,
 /// then an optional prep page. Drawn with SwiftUI into a PDF so the text stays sharp when printed.
@@ -318,4 +319,68 @@ struct ShareSheet: UIViewControllerRepresentable {
         UIActivityViewController(activityItems: items, applicationActivities: nil)
     }
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}
+
+
+/// Shows the finished sheet before it goes anywhere: scroll the pages, then Print or Share.
+struct CheatSheetPreview: View {
+    var url: URL
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            PDFPages(url: url)
+                .ignoresSafeArea(edges: .bottom)
+                .background(Theme.bg)
+                .accessibilityIdentifier("cheat-sheet-preview")
+                .safeAreaInset(edge: .bottom) {
+                    GoldActionButton(title: "Print", symbol: "printer") { sendToPrinter() }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
+                        .background(Theme.bg.opacity(0.94))
+                }
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        Text("Cheat sheet").font(.caps(12)).tracking(2.4).textCase(.uppercase).foregroundStyle(Theme.text)
+                    }
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Done") { dismiss() }.foregroundStyle(Theme.gold)
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
+                            .foregroundStyle(Theme.gold)
+                            .accessibilityLabel("Share")
+                    }
+                }
+                .toolbarBackground(Theme.bg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func sendToPrinter() {
+        let p = UIPrintInteractionController.shared
+        let info = UIPrintInfo.printInfo()
+        info.outputType = .general
+        info.jobName = url.deletingPathExtension().lastPathComponent
+        p.printInfo = info
+        p.printingItem = url
+        p.present(animated: true)
+    }
+}
+
+private struct PDFPages: UIViewRepresentable {
+    var url: URL
+    func makeUIView(context: Context) -> PDFView {
+        let v = PDFView()
+        v.document = PDFDocument(url: url)
+        v.autoScales = true
+        v.displayMode = .singlePageContinuous
+        v.displayDirection = .vertical
+        v.pageShadowsEnabled = true
+        v.backgroundColor = UIColor(red: 0.012, green: 0.012, blue: 0.012, alpha: 1)
+        return v
+    }
+    func updateUIView(_ v: PDFView, context: Context) {}
 }

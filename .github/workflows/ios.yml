@@ -81,6 +81,35 @@ jobs:
           path: ios/Mixology.ipa
           if-no-files-found: error
 
+      - name: Record the cheat sheet how-to video
+        continue-on-error: true
+        run: |
+          UDID=${{ steps.sim.outputs.udid }}
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularMode active --cellularBars 4 --wifiBars 3 || true
+          xcrun simctl io "$UDID" recordVideo --codec=h264 --force cheat-sheet-demo.mp4 &
+          REC=$!
+          sleep 2
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project Mixology.xcodeproj -scheme Mixology \
+            -destination "id=$UDID" \
+            -derivedDataPath build/test \
+            -only-testing:MixologyUITests/CheatSheetDemoTests \
+            CODE_SIGNING_ALLOWED=NO | tee demo.log | grep -E "Test Case|error:|\*\* TEST" || true
+          sleep 1
+          kill -INT $REC
+          wait $REC || true
+          ls -lh cheat-sheet-demo.mp4
+
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: Cheat-sheet-video
+          path: ios/cheat-sheet-demo.mp4
+          if-no-files-found: warn
+
       - name: Upload logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -89,4 +118,5 @@ jobs:
           path: |
             ios/test.log
             ios/build.log
+            ios/demo.log
           if-no-files-found: ignore

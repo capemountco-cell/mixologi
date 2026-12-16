@@ -91,7 +91,7 @@ struct HouseBookView: View {
             .sheet(item: $editing) { d in SpecEditorView(drink: d) }
             .fullScreenCover(item: $talking) { r in TalkToHopeView(request: r) }
             .fullScreenCover(item: $study) { r in StudyView(drinks: r.drinks, mode: r.mode) }
-            .sheet(item: $cheatSheet) { f in ShareSheet(items: [f.url]).ignoresSafeArea() }
+            .fullScreenCover(item: $cheatSheet) { f in CheatSheetPreview(url: f.url) }
             .alert("Couldn't make the cheat sheet", isPresented: $cheatFailed) {
                 Button("OK", role: .cancel) {}
             } message: {
