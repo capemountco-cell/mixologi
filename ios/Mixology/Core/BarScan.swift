@@ -14,6 +14,31 @@ enum BarScan {
     static let maxPhotos = 60
     /// Photos per vision request.
     static let batchSize = 6
+    /// Most ingredients one drink request takes.
+    static let pantryLimit = 80
+
+    /// How many waiting photos to send next (0: wait for more). An uploaded or scanned one can be a full page of
+    /// stock, so it goes alone; snapped ones go in sixes, or fewer when forced or when an upload is next in line.
+    static func nextBatch(_ waiting: [Bool], force: Bool) -> Int {
+        guard let first = waiting.first else { return 0 }
+        if first { return 1 }
+        let snaps = waiting.prefix { !$0 }.count
+        if snaps >= batchSize { return batchSize }
+        return force || snaps < waiting.count ? snaps : 0
+    }
+
+    /// What Hope invents from. A full bar inventory can be longer than one request takes, so a long one is sampled
+    /// evenly across categories, differently each round, rather than cut off at the end.
+    static func pantry(_ shelf: [ScannedIngredient], limit: Int = pantryLimit) -> [ScannedIngredient] {
+        guard shelf.count > limit else { return shelf }
+        var groups = Dictionary(grouping: shelf.shuffled(), by: \.category).values.map { $0 }
+        var out: [ScannedIngredient] = []
+        while out.count < limit {
+            for g in groups.indices where !groups[g].isEmpty && out.count < limit { out.append(groups[g].removeLast()) }
+        }
+        return out
+    }
+
     /// Reference photos sent with each drink render.
     static let referenceCount = 3
 

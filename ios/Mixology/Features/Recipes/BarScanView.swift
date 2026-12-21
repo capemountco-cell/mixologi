@@ -1,12 +1,16 @@
 import SwiftUI
 import SwiftData
+import PhotosUI
 import UIKit
+import VisionKit
 
-/// One photo taken during a Bar Scan.
+/// One photo in a Bar Scan: snapped here, uploaded from the library, or a scanned inventory page.
 struct ScanPhoto: Identifiable {
     let id = UUID()
     let jpeg: Data
     let thumb: UIImage?
+    /// Uploaded or scanned: kept sharp enough to read a written list, and read on its own.
+    var detailed = false
 }
 
 /// One of the three drinks a Bar Scan offers, with its house-style photo once it's rendered.
@@ -34,6 +38,8 @@ final class BarScanModel {
     private(set) var photos: [ScanPhoto] = []
     private(set) var readCount = 0
     private(set) var reading = 0
+    /// Uploaded photos or scanned pages still being prepared.
+    private(set) var importing = 0
     var ingredients: [ScannedIngredient] = []
     private var removed: Set<String> = []
     var scanError: String?
@@ -57,8 +63,9 @@ final class BarScanModel {
     var api = MixologyAPI()
 
     var unread: Int { photos.count - readCount - reading }
-    var isReading: Bool { reading > 0 || unread > 0 }
+    var isReading: Bool { reading > 0 || unread > 0 || importing > 0 }
     var full: Bool { photos.count >= BarScan.maxPhotos }
+    var room: Int { max(0, BarScan.maxPhotos - photos.count) }
     var canCreate: Bool { ingredients.count >= 2 && !isReading && !writing }
 
     init() {
@@ -85,16 +92,17 @@ final class BarScanModel {
 
     func shoot() {
         guard authorized, !full else { return }
+        scanError = nil
         camera.capture()
         flash = true
         UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.7)
         Task { try? await Task.sleep(for: .milliseconds(90)); flash = false }
     }
 
-    private func add(_ jpeg: Data) {
+    private func add(_ jpeg: Data, detailed: Bool = false) {
         guard !full else { return }
         let thumb = UIImage(data: jpeg)?.preparingThumbnail(of: CGSize(width: 120, height: 160))
-        photos.append(ScanPhoto(jpeg: jpeg, thumb: thumb))
+        photos.append(ScanPhoto(jpeg: jpeg, thumb: thumb, detailed: detailed))
         lastShot = Date()
         pump()
         // Read a short or final batch once the shutter goes quiet.
@@ -104,8 +112,38 @@ final class BarScanModel {
         }
     }
 
+    // MARK: Uploads and scanned pages
+
+    /// Photos picked from the library: the bar itself, or a picture of an inventory sheet.
+    func upload(_ items: [PhotosPickerItem]) async {
+        await bringIn(items.count) { i in try? await items[i].loadTransferable(type: Data.self) }
+    }
+
+    /// Pages from the document scanner.
+    func addPages(_ scan: VNDocumentCameraScan) async {
+        await bringIn(scan.pageCount) { i in scan.imageOfPage(at: i).jpegData(compressionQuality: 0.9) }
+    }
+
+    /// Prepares images one at a time (full-size photos are big) and queues each for Hope as soon as it's ready.
+    private func bringIn(_ count: Int, _ load: @MainActor (Int) async -> Data?) async {
+        guard count > 0 else { return }
+        let take = min(count, room)
+        scanError = take < count ? "One scan holds \(BarScan.maxPhotos) photos, so the last \(count - take) were left out." : nil
+        importing += take
+        var failed = 0
+        for i in 0..<take {
+            var jpeg: Data?
+            if let raw = await load(i) {
+                jpeg = await Task.detached(priority: .userInitiated) { BurstCamera.detailed(raw) }.value
+            }
+            importing -= 1
+            if let jpeg { add(jpeg, detailed: true) } else { failed += 1 }
+        }
+        if failed > 0 { scanError = "\(failed) photo\(failed == 1 ? "" : "s") couldn't be opened. Try again." }
+    }
+
     func clearPhotos() {
-        guard reading == 0 else { return }
+        guard reading == 0, importing == 0 else { return }
         photos.removeAll()
         readCount = 0
         scanError = nil
@@ -115,11 +153,12 @@ final class BarScanModel {
 
     /// Sends the next batch: a full one while shooting, or whatever is waiting once the shutter rests.
     func pump(force: Bool = false) {
-        guard reading == 0, unread > 0, unread >= BarScan.batchSize || force else { return }
+        guard reading == 0, unread > 0 else { return }
         let start = readCount
-        let batch = Array(photos[start..<min(photos.count, start + BarScan.batchSize)])
+        let size = BarScan.nextBatch(photos[start...].map(\.detailed), force: force)
+        guard size > 0 else { return }
+        let batch = Array(photos[start..<(start + size)])
         reading = batch.count
-        scanError = nil
         Task {
             do {
                 let found = try await api.scanIngredients(photos: batch.map(\.jpeg), known: ingredients.map(\.name))
@@ -159,7 +198,7 @@ final class BarScanModel {
         withAnimation { writing = true }
         defer { withAnimation { writing = false } }
         do {
-            let recipes = try await api.pantryRecipes(ingredients: ingredients.map(\.name), request: mood, avoid: made,
+            let recipes = try await api.pantryRecipes(ingredients: BarScan.pantry(ingredients).map(\.name), request: mood, avoid: made,
                                                       count: Self.optionCount)
             made.append(contentsOf: recipes.map(\.name))
             // Photos of the last round's drinks that weren't saved aren't needed any more.
@@ -236,11 +275,14 @@ struct BarScanView: View {
     @Environment(\.modelContext) private var context
     @State private var typed = ""
     @State private var burst: Task<Void, Never>?
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var scanningPages = false
     @FocusState private var typing: Bool
     private let moods = ["Surprise me", "Bright & sour", "Spirit-forward", "Low-ABV", "Tropical", "Dessert"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            sources
             camera
             if !model.photos.isEmpty { strip }
             status
@@ -251,6 +293,62 @@ struct BarScanView: View {
         }
         .task { await model.appear() }
         .onDisappear { stopBurst(); model.disappear() }
+        .onChange(of: picked) { _, items in
+            guard !items.isEmpty else { return }
+            picked = []
+            Task { await model.upload(items) }
+        }
+        .fullScreenCover(isPresented: $scanningPages, onDismiss: { Task { await model.appear() } }) {
+            DocumentScanner { result in
+                scanningPages = false
+                switch result {
+                case .success(let scan?): Task { await model.addPages(scan) }
+                case .success(nil): break
+                case .failure(let e): model.scanError = e.localizedDescription
+                }
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    // MARK: Upload or scan an inventory
+
+    /// Other ways in besides the camera below: library photos, or the document scanner for a written stock list.
+    private var sources: some View {
+        HStack(spacing: 10) {
+            PhotosPicker(selection: $picked, maxSelectionCount: min(20, max(1, model.room)), matching: .images) {
+                sourceLabel("photo.on.rectangle", "Upload photos")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Upload photos")
+            .accessibilityHint("Pick pictures of your bar or your inventory list")
+            if VNDocumentCameraViewController.isSupported {
+                Button {
+                    stopBurst()
+                    model.disappear() // the scanner needs the camera
+                    scanningPages = true
+                } label: {
+                    sourceLabel("doc.viewfinder", "Scan list")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Scan inventory list")
+                .accessibilityHint("Scans a printed or handwritten inventory")
+            }
+        }
+        .disabled(model.full)
+        .opacity(model.full ? 0.45 : 1)
+    }
+
+    private func sourceLabel(_ symbol: String, _ title: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 15, weight: .light)).foregroundStyle(Theme.gold)
+            Text(title).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, minHeight: 48)
+        .background(Capsule().fill(Theme.panel))
+        .overlay(Capsule().stroke(Theme.stroke))
+        .contentShape(Capsule())
     }
 
     // MARK: Camera
@@ -350,7 +448,7 @@ struct BarScanView: View {
                 Button("Clear") { model.clearPhotos() }
                     .font(.caps(10)).tracking(2).foregroundStyle(Theme.textDim)
                     .frame(minHeight: 44)
-                    .disabled(model.reading > 0)
+                    .disabled(model.reading > 0 || model.importing > 0)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 6) {
@@ -374,17 +472,19 @@ struct BarScanView: View {
         }
     }
 
+    private var waiting: Int { model.reading + model.unread + model.importing }
+
     @ViewBuilder private var status: some View {
         if model.isReading {
             HStack(spacing: 10) {
                 ProgressView().tint(Theme.gold)
-                Text("Hope is reading \(model.reading + model.unread) photo\(model.reading + model.unread == 1 ? "" : "s")…")
+                Text("Hope is reading \(waiting) photo\(waiting == 1 ? "" : "s")…")
                     .font(.system(size: 14)).foregroundStyle(Theme.textDim)
             }
         } else if let e = model.scanError {
             Text(e).font(.system(size: 14)).foregroundStyle(Theme.pink)
         } else if model.photos.isEmpty {
-            Text("Snap your back bar, fridge, fruit bowl and shelves. Dozens of photos is fine; Hope reads every label and keeps a list of what you have.")
+            Text("Snap your back bar, fridge and shelves, upload photos you already have, or scan a printed or handwritten inventory. Hope keeps a list of what you have.")
                 .font(.system(size: 14)).foregroundStyle(Theme.textDim)
                 .fixedSize(horizontal: false, vertical: true)
         }

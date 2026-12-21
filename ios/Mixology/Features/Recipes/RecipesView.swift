@@ -29,7 +29,7 @@ struct RecipesView: View {
                     VStack(spacing: 6) {
                         ScreenHeader(title: page == .recipes ? "RECIPES" : "BAR SCAN")
                         Text(page == .recipes ? "Build a drink step by step while Hope measures every pour, shake and stir."
-                             : "Photograph what's on your bar. Hope reads it all and invents three drinks from what you have.")
+                             : "Snap your bar, or upload or scan your inventory. Hope reads it all and invents three drinks from what you have.")
                             .font(.system(size: 15)).foregroundStyle(Theme.textDim)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)

@@ -71,6 +71,25 @@ final class LaunchTests: XCTestCase {
         add(shot)
     }
 
+    func testBarScanOffersUploadsAboveTheFold() {
+        let app = launch(mode: "mixologist")
+        waitForIntroToLeave(app)
+        XCTAssertTrue(app.buttons["Practice"].waitForExistence(timeout: 5))
+        app.buttons["Practice"].tap()
+        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Invent drinks from")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        tile.tap()
+        // Bar Scan asks for the camera; answer so the alert doesn't cover the screen or the next test.
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if alert.waitForExistence(timeout: 5) { alert.buttons.element(boundBy: alert.buttons.count - 1).tap() }
+        let upload = app.buttons["Upload photos"]
+        XCTAssertTrue(upload.waitForExistence(timeout: 5))
+        XCTAssertTrue(upload.isHittable, "Upload should show without scrolling")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testSwitchingModeOnMeKeepsTheScreen() {
         let app = launch(mode: "lead")
         waitForIntroToLeave(app)

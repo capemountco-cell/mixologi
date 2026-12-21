@@ -21,7 +21,8 @@
 //                      (also drink tutorials: lesson_id "drink:<id>:<step>", an overhead clip of one build step)
 //   shake_approve   -> team leads only: approve or hide a rendered clip
 //   shake_cast      -> team leads only: set the bartender still every lesson clip starts from (JPEG, base64)
-//   scan_ingredients -> Bar Scan: OpenAI vision lists the bottles, fruit and mixers in a batch of photos
+//   scan_ingredients -> Bar Scan: OpenAI vision lists the bottles, fruit and mixers in a batch of photos, or the items on
+//                      a photographed inventory list
 //   pantry_recipe   -> Bar Scan: OpenAI writes an original drink using only what was scanned
 //   drink_image     -> Bar Scan: renders a photo of that drink in the house-book style, from reference photos
 //
@@ -983,6 +984,9 @@ mixers and sodas, dairy and eggs, and pantry items (sugar, honey, salt, spices, 
 - Read labels where you can. Use a short generic name ("bourbon", "blanco tequila", "orange liqueur") unless the brand is
   itself the ingredient ("Campari", "Aperol", "Chartreuse", "Licor 43").
 - List each ingredient once even if it appears in several photos. Fresh citrus is "fresh lime", "fresh lemon" and so on.
+- A photo may instead show a written or printed inventory (stock sheet, order list, spreadsheet, handwritten notes). Then read
+  every row and list each drinkable item, leaving out sizes, quantities, prices and codes. Skip rows marked as zero or out
+  of stock, and crossed-out rows.
 - Skip glassware, tools, ice, water, and anything that is not food or drink. If you are unsure what a bottle is, leave it out.
 - Return an empty list if nothing usable is visible.`;
 
@@ -994,14 +998,14 @@ async function scanIngredients(b: Record<string, unknown>) {
   const photos = jpegs(b.photos, 8, 1_500_000);
   if (!photos.length) return json({ error: "Take a few photos of your bar first." }, 400);
   if (!(await bump(device))) return json({ error: "Daily AI limit reached, try again tomorrow." }, 429);
-  const known = (Array.isArray(b.known) ? b.known : []).slice(0, 80).map((x) => str(x, 40).trim()).filter(Boolean);
+  const known = (Array.isArray(b.known) ? b.known : []).slice(0, 200).map((x) => str(x, 40).trim()).filter(Boolean);
   const r = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: OPENAI_MODEL,
       temperature: 0.1,
-      max_tokens: 900,
+      max_tokens: 6000, // a full inventory page can run past 100 items
       response_format: { type: "json_schema", json_schema: SCAN_SCHEMA },
       messages: [
         { role: "system", content: SCAN_SYSTEM },
@@ -1026,7 +1030,7 @@ async function scanIngredients(b: Record<string, unknown>) {
   const ingredients = (Array.isArray(parsed.ingredients) ? parsed.ingredients : [])
     .map((i: Record<string, unknown>) => ({ name: str(i?.name, 40).trim(), category: str(i?.category, 12) || "other" }))
     .filter((i: { name: string }) => i.name)
-    .slice(0, 60);
+    .slice(0, 200);
   return json({ ingredients });
 }
 
