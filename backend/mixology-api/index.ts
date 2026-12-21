@@ -41,8 +41,11 @@ const VOICE_ID = Deno.env.get("MIXOLOGY_VOICE_ID") ?? "WAhoMTNdLdMoq1j3wf3I"; //
 const FALLBACK_VOICE = "EXAVITQu4vr4xnSDxMaL"; // built-in voice for plans without library voices
 const DAILY_LIMIT = 1500;
 
+// Mixology's own OpenAI key, so its usage is separate from other apps on this Supabase project.
+// No fallback to the shared OPENAI_API_KEY (or OPENAI_KEY): if this is unset, OpenAI features report
+// openai_not_configured instead of quietly spending on another app's key.
 function openaiKey() {
-  return Deno.env.get("OPENAI_API_KEY") ?? Deno.env.get("OPENAI_KEY") ?? "";
+  return Deno.env.get("MIXOLOGY_OPENAI_API_KEY") ?? "";
 }
 function elevenKey() {
   return (
