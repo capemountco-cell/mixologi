@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import Mixology
 
@@ -17,6 +18,40 @@ final class BarScanTests: XCTestCase {
                                        ScannedIngredient(name: "Prosecco", category: "wine")],
                                   removed: [BarScan.key("aperol")])
         XCTAssertEqual(shelf.map(\.name), ["Prosecco"])
+    }
+
+    func testBatchesSendUploadsAloneAndSnapsInSixes() {
+        let snap = false, upload = true
+        XCTAssertEqual(BarScan.nextBatch([], force: true), 0)
+        XCTAssertEqual(BarScan.nextBatch([upload, upload, snap], force: false), 1)
+        XCTAssertEqual(BarScan.nextBatch([snap, snap], force: false), 0)
+        XCTAssertEqual(BarScan.nextBatch([snap, snap], force: true), 2)
+        XCTAssertEqual(BarScan.nextBatch([snap, snap, upload], force: false), 2)
+        XCTAssertEqual(BarScan.nextBatch(Array(repeating: snap, count: 9), force: false), BarScan.batchSize)
+    }
+
+    func testLongInventoryIsSampledAcrossCategories() {
+        let short = [ScannedIngredient(name: "Gin", category: "spirit"), ScannedIngredient(name: "Lime", category: "fruit")]
+        XCTAssertEqual(BarScan.pantry(short), short)
+        let long = (0..<150).map { ScannedIngredient(name: "Whiskey \($0)", category: "spirit") }
+            + [ScannedIngredient(name: "Lime", category: "fruit"), ScannedIngredient(name: "Tonic", category: "mixer")]
+        let picked = BarScan.pantry(long)
+        XCTAssertEqual(picked.count, BarScan.pantryLimit)
+        XCTAssertEqual(Set(picked.map(\.id)).count, picked.count)
+        XCTAssertTrue(picked.contains { $0.name == "Lime" } && picked.contains { $0.name == "Tonic" })
+    }
+
+    func testUploadsAreShrunkUnderTheServerLimit() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let big = UIGraphicsImageRenderer(size: CGSize(width: 3000, height: 4000), format: format).image { c in
+            UIColor.white.setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 3000, height: 4000))
+        }
+        let jpeg = try XCTUnwrap(BurstCamera.detailed(XCTUnwrap(big.pngData())))
+        XCTAssertLessThanOrEqual(jpeg.count, 1_100_000)
+        XCTAssertEqual(UIImage(data: jpeg)?.size.height, 2048)
+        XCTAssertNil(BurstCamera.detailed(Data("not a photo".utf8)))
     }
 
     func testGlassFamilies() {

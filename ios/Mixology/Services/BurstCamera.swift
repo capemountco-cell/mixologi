@@ -95,6 +95,16 @@ final class BurstCamera: NSObject, AVCapturePhotoCaptureDelegate {
         return out.jpegData(compressionQuality: quality)
     }
 
+    /// An uploaded photo or scanned page, kept sharp enough to read small print but under the server's
+    /// per-photo limit (1.5 MB once base64-encoded).
+    static func detailed(_ data: Data, maxBytes: Int = 1_100_000) -> Data? {
+        guard let img = UIImage(data: data) else { return nil }
+        for (edge, quality) in [(2048, 0.6), (1600, 0.5), (1280, 0.5), (1024, 0.4)] as [(CGFloat, CGFloat)] {
+            if let jpeg = shrink(img, maxEdge: edge, quality: quality), jpeg.count <= maxBytes { return jpeg }
+        }
+        return nil
+    }
+
     /// A house-book photo from the asset catalogue, as a small JPEG for the image model's style reference.
     static func reference(_ asset: String) -> Data? {
         guard let img = UIImage(named: asset) else { return nil }

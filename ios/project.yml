@@ -10,7 +10,7 @@ settings:
     # The version people see. Bump it with each release (see CHANGELOG.md): the last number for
     # fixes, the middle one for new features. CI stamps the build number (CURRENT_PROJECT_VERSION)
     # with its run number, so every IPA has a different one.
-    MARKETING_VERSION: "1.1.0"
+    MARKETING_VERSION: "1.2.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
